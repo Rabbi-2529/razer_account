@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Order Calendar &middot; Razer Account{% endblock %}
+{% block page_title %}Order Calendar{% endblock %}
+{% block page_subtitle %}Which days had orders, and whether any of them failed{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'accounts:order_list' %}" class="btn btn-sm btn-outline-dark">
+    <i class="bi bi-table me-1"></i>Table view
+  </a>
+  <form method="post" action="{% url 'accounts:sync_all' %}" class="d-inline" data-busy="1">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-sm btn-razer" data-busy-text="Syncing&hellip;">
+      <i class="bi bi-arrow-repeat me-1"></i>Sync all accounts
+    </button>
+  </form>
+{% endblock %}
+
+{% block content %}
+
+{% if accounts_total == 0 %}
+  <div class="card">
+    <div class="card-body">
+      <div class="empty-state">
+        <i class="bi bi-calendar3"></i>
+        <h3>Nothing to show yet</h3>
+        <p>Add a Razer account and sync it, then this calendar fills in.</p>
+        <a href="{% url 'accounts:account_create' %}" class="btn btn-razer">
+          <i class="bi bi-plus-lg me-1"></i>Add account
+        </a>
+      </div>
+    </div>
+  </div>
+{% else %}
+
+  <div class="card filter-bar">
+    <div class="card-header">
+      <span><i class="bi bi-funnel me-1"></i>Filter</span>
+      <a href="{% url 'accounts:order_calendar' %}" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-x-lg me-1"></i>Clear
+      </a>
+    </div>
+    <div class="card-body">
+      <form method="get" id="calendarFilterForm">
+        <div class="filter-grid">
+          <div>
+            <label for="{{ form.account.id_for_label }}">Razer account</label>
+            {{ form.account }}
+          </div>
+          <div>
+            <label for="{{ form.status.id_for_label }}">Status</label>
+            {{ form.status }}
+          </div>
+          <div>
+            <label for="{{ form.txn_type.id_for_label }}">Type</label>
+            {{ form.txn_type }}
+          </div>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-razer flex-grow-1">
+              <i class="bi bi-search me-1"></i>Apply
+            </button>
+          </div>
+        </div>
+        <div class="form-text mt-2">
+          Dates are set by whichever month the calendar is showing, so there is
+          no date filter here.
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <span><i class="bi bi-calendar3 me-1"></i>Activity</span>
+      <span class="calendar-legend">
+        <span><i class="dot" style="background:#35ab22"></i>all good</span>
+        <span><i class="dot" style="background:#d99100"></i>has pending</span>
+        <span><i class="dot" style="background:#dc3545"></i>has failed</span>
+      </span>
+    </div>
+    <div class="card-body">
+      <div id="orderCalendar"></div>
+      <p class="text-muted mt-3 mb-0" style="font-size:12.5px;">
+        <i class="bi bi-info-circle me-1"></i>
+        Click any day to open the order table filtered to that date.
+      </p>
+    </div>
+  </div>
+
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if accounts_total %}
+{# FullCalendar 6's global bundle injects its own CSS -- no separate stylesheet. #}
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+<script>
+window.RAZER_CALENDAR = {
+  eventsUrl: "{% url 'accounts:calendar_events' %}",
+  ordersUrl: "{% url 'accounts:order_list' %}",
+  filters: {
+    account:  "{{ form.account.value|default_if_none:'' }}",
+    status:   "{{ form.status.value|default_if_none:'' }}",
+    txn_type: "{{ form.txn_type.value|default_if_none:'' }}"
+  }
+};
+</script>
+<script src="{% static 'js/calendar.js' %}"></script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+{% load static widget_tweaks %}
+
+{% block title %}Orders &middot; Razer Account{% endblock %}
+{% block page_title %}Orders{% endblock %}
+{% block page_subtitle %}
+  {% if last_sync %}
+    Last sync {{ last_sync.started_at|date:"d M Y, H:i" }}
+    &middot; {{ last_sync.account.email }}
+    {% if not last_sync.success %}<span class="text-danger">(failed)</span>{% endif %}
+  {% else %}
+    Nothing synced yet
+  {% endif %}
+{% endblock %}
+
+{% block topbar_actions %}
+  <form method="post" action="{% url 'accounts:sync_all' %}" class="d-inline">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-sm btn-razer" id="syncAllBtn">
+      <i class="bi bi-arrow-repeat me-1"></i>Sync all accounts
+    </button>
+  </form>
+  <a href="{% url 'accounts:account_create' %}" class="btn btn-sm btn-outline-dark">
+    <i class="bi bi-plus-lg me-1"></i>Add account
+  </a>
+{% endblock %}
+
+{% block content %}
+
+{% if accounts_total == 0 %}
+  <div class="card">
+    <div class="card-body">
+      <div class="empty-state">
+        <i class="bi bi-person-plus"></i>
+        <h3>No Razer accounts yet</h3>
+        <p>
+          Add a Razer Gold account with its email and password. The app logs in
+          with a headless browser, saves the session, then pulls that account's
+          order history so you can check it by date.
+        </p>
+        <a href="{% url 'accounts:account_create' %}" class="btn btn-razer">
+          <i class="bi bi-plus-lg me-1"></i>Add your first account
+        </a>
+      </div>
+    </div>
+  </div>
+{% else %}
+
+  {# ---- The headline question: was anything ordered today? ---- #}
+  {% if today_total %}
+    <div class="today-banner has-orders">
+      <i class="bi bi-check-circle-fill"></i>
+      <div>
+        <h2>Yes &mdash; {{ today_total }} order{{ today_total|pluralize }} created today ({{ today|date:"d M Y" }})</h2>
+        <p>
+          Across {{ accounts_with_orders_today }} of {{ accounts_total }} account{{ accounts_total|pluralize }}.
+        </p>
+        <div class="today-chips">
+          {% for acc in today_by_account %}
+            <span class="chip">{{ acc.label|default:acc.email }} &middot; {{ acc.today_count }}</span>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  {% else %}
+    <div class="today-banner no-orders">
+      <i class="bi bi-dash-circle"></i>
+      <div>
+        <h2 class="text-dark">No orders created today ({{ today|date:"d M Y" }})</h2>
+        <p>
+          Nothing in the synced history carries today's date. Run
+          <strong>Sync all accounts</strong> if an order was just placed.
+        </p>
+      </div>
+    </div>
+  {% endif %}
+
+  {# ---- Totals for the current filter ---- #}
+  <div class="stat-grid">
+    <div class="stat-tile">
+      <div class="stat-icon is-blue"><i class="bi bi-receipt"></i></div>
+      <div class="stat-meta">
+        <div class="stat-label">Matching orders</div>
+        <div class="stat-value">{{ totals.count|default:0 }}</div>
+        <div class="stat-hint">in the current filter</div>
+      </div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-icon is-green"><i class="bi bi-check2-circle"></i></div>
+      <div class="stat-meta">
+        <div class="stat-label">Successful</div>
+        <div class="stat-value">{{ totals.success|default:0 }}</div>
+        <div class="stat-hint">status = Success</div>
+      </div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-icon is-amber"><i class="bi bi-hourglass-split"></i></div>
+      <div class="stat-meta">
+        <div class="stat-label">Pending</div>
+        <div class="stat-value">{{ totals.pending|default:0 }}</div>
+        <div class="stat-hint">awaiting completion</div>
+      </div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-icon is-red"><i class="bi bi-x-circle"></i></div>
+      <div class="stat-meta">
+        <div class="stat-label">Failed</div>
+        <div class="stat-value">{{ totals.failed|default:0 }}</div>
+        <div class="stat-hint">rejected or cancelled</div>
+      </div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-icon is-grey"><i class="bi bi-cash-stack"></i></div>
+      <div class="stat-meta">
+        <div class="stat-label">Amount total</div>
+        <div class="stat-value">{{ totals.amount|default:0|floatformat:2 }}</div>
+        <div class="stat-hint">mixed currencies, raw sum</div>
+      </div>
+    </div>
+  </div>
+
+  {# ---- Filters ---- #}
+  <div class="card filter-bar">
+    <div class="card-header">
+      <span><i class="bi bi-funnel me-1"></i>Filter</span>
+      <a href="{% url 'accounts:order_list' %}" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-x-lg me-1"></i>Clear
+      </a>
+    </div>
+    <div class="card-body">
+      <div class="preset-row">
+        <a href="?preset=today" class="btn btn-sm {% if preset == 'today' %}btn-razer{% else %}btn-outline-dark{% endif %}">Today</a>
+        <a href="?preset=yesterday" class="btn btn-sm {% if preset == 'yesterday' %}btn-razer{% else %}btn-outline-dark{% endif %}">Yesterday</a>
+        <a href="?preset=7d" class="btn btn-sm {% if preset == '7d' %}btn-razer{% else %}btn-outline-dark{% endif %}">Last 7 days</a>
+        <a href="?preset=30d" class="btn btn-sm {% if preset == '30d' %}btn-razer{% else %}btn-outline-dark{% endif %}">Last 30 days</a>
+        <a href="?preset=month" class="btn btn-sm {% if preset == 'month' %}btn-razer{% else %}btn-outline-dark{% endif %}">This month</a>
+      </div>
+
+      <form method="get" id="filterForm">
+        <div class="filter-grid">
+          <div>
+            <label for="{{ form.account.id_for_label }}">Razer account</label>
+            {{ form.account }}
+          </div>
+          <div>
+            <label for="{{ form.status.id_for_label }}">Status</label>
+            {{ form.status }}
+          </div>
+          <div>
+            <label for="{{ form.txn_type.id_for_label }}">Type</label>
+            {{ form.txn_type }}
+          </div>
+          <div>
+            <label for="{{ form.date_from.id_for_label }}">From date</label>
+            {{ form.date_from }}
+          </div>
+          <div>
+            <label for="{{ form.date_to.id_for_label }}">To date</label>
+            {{ form.date_to }}
+          </div>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-razer flex-grow-1">
+              <i class="bi bi-search me-1"></i>Apply
+            </button>
+          </div>
+        </div>
+        {% if form.non_field_errors %}
+          <div class="alert alert-warning mt-3 mb-0 py-2">{{ form.non_field_errors.0 }}</div>
+        {% endif %}
+      </form>
+    </div>
+  </div>
+
+  {# ---- Order table ---- #}
+  <div class="card">
+    <div class="card-header">
+      <span><i class="bi bi-table me-1"></i>Order details</span>
+      <span class="text-muted" style="font-size:12.5px;">
+        Rows highlighted green were created today
+      </span>
+    </div>
+    <div class="card-body">
+      <div class="table-responsive">
+        <table id="ordersTable" class="table table-hover align-middle w-100">
+          <thead>
+            <tr>
+              <th>Date / time</th>
+              <th>Account</th>
+              <th>Transaction no.</th>
+              <th>Description</th>
+              <th>Type</th>
+              <th class="text-end">Amount</th>
+              <th>Status</th>
+              <th class="text-end">Detail</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+{% endif %}
+
+{# ---- Detail modal ---- #}
+<div class="modal fade" id="orderModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">
+          <i class="bi bi-receipt-cutoff me-2"></i>Order detail
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body" id="orderModalBody">
+        <div class="text-center py-5 text-muted">
+          <div class="spinner-border spinner-border-sm me-2"></div>Loading&hellip;
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="refreshDetailBtn">
+          <i class="bi bi-arrow-clockwise me-1"></i>Re-fetch from Razer
+        </button>
+        <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if accounts_total %}
+<script>
+window.RAZER_ORDERS = {
+  dataUrl: "{% url 'accounts:order_datatable' %}",
+  filters: {
+    account:   "{{ form.account.value|default_if_none:'' }}",
+    status:    "{{ form.status.value|default_if_none:'' }}",
+    txn_type:  "{{ form.txn_type.value|default_if_none:'' }}",
+    date_from: "{{ form.date_from.value|default_if_none:'' }}",
+    date_to:   "{{ form.date_to.value|default_if_none:'' }}"
+  }
+};
+</script>
+<script src="{% static 'js/orders.js' %}"></script>
+{% endif %}
+{% endblock %}

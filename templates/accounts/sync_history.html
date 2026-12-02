@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}Sync History{% endblock %}
+{% block page_title %}Sync History{% endblock %}
+{% block page_subtitle %}The last 100 sync attempts, successes and failures alike{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header"><span><i class="bi bi-clock-history me-1"></i>Runs</span></div>
+  <div class="card-body">
+    {% if runs %}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead>
+            <tr>
+              <th>Started</th>
+              <th>Account</th>
+              <th>Result</th>
+              <th class="text-end">Pages</th>
+              <th class="text-end">New</th>
+              <th class="text-end">Updated</th>
+              <th class="text-end">Took</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for run in runs %}
+              <tr>
+                <td style="font-size:12.5px;white-space:nowrap;">
+                  {{ run.started_at|date:"d M Y, H:i:s" }}
+                </td>
+                <td>{{ run.account.email }}</td>
+                <td>
+                  {% if run.success %}
+                    <span class="badge-soft is-success">Success</span>
+                  {% else %}
+                    <span class="badge-soft is-danger">Failed</span>
+                  {% endif %}
+                </td>
+                <td class="text-end">{{ run.pages_fetched }}</td>
+                <td class="text-end">{{ run.orders_created }}</td>
+                <td class="text-end">{{ run.orders_updated }}</td>
+                <td class="text-end" style="font-size:12.5px;">
+                  {% if run.duration_seconds %}
+                    {{ run.duration_seconds|floatformat:1 }}s
+                  {% else %}&mdash;{% endif %}
+                </td>
+                <td style="font-size:12.5px;max-width:340px;">{{ run.message }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <i class="bi bi-clock-history"></i>
+        <h3>No syncs yet</h3>
+        <p>Log an account in, then run a sync to pull its order history.</p>
+        <a href="{% url 'accounts:account_list' %}" class="btn btn-razer">Go to accounts</a>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

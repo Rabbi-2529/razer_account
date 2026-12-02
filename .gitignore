@@ -1,0 +1,38 @@
+# Secrets and local config
+.env
+
+# Saved Razer sessions (cookie jars, login failure screenshots)
+sessions/
+*.png
+*.har
+
+# Database
+db.sqlite3
+db.sqlite3-journal
+*.sqlite3
+
+# Logs
+logs/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.Python
+
+# Virtualenv
+venv/
+.venv/
+env/
+
+# Django
+staticfiles/
+media/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

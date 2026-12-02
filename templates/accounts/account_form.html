@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% load widget_tweaks %}
+
+{% block title %}{% if is_create %}Add{% else %}Edit{% endif %} Razer Account{% endblock %}
+{% block page_title %}{% if is_create %}Add Razer account{% else %}Edit {{ account.email }}{% endif %}{% endblock %}
+{% block page_subtitle %}Credentials are stored encrypted on this machine{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'accounts:account_list' %}" class="btn btn-sm btn-outline-secondary">
+    <i class="bi bi-arrow-left me-1"></i>Back
+  </a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header">
+        <span><i class="bi bi-person-badge me-1"></i>Account details</span>
+      </div>
+      <div class="card-body">
+        <form method="post" novalidate autocomplete="off" data-busy="1">
+          {% csrf_token %}
+
+          <div class="mb-3">
+            <label for="{{ form.label.id_for_label }}" class="form-label">
+              {{ form.label.label }}
+            </label>
+            {{ form.label }}
+            {% if form.label.help_text %}
+              <div class="form-text">{{ form.label.help_text }}</div>
+            {% endif %}
+            {% for error in form.label.errors %}
+              <div class="invalid-feedback d-block">{{ error }}</div>
+            {% endfor %}
+          </div>
+
+          <div class="mb-3">
+            <label for="{{ form.email.id_for_label }}" class="form-label">
+              Razer email <span class="text-danger">*</span>
+            </label>
+            {{ form.email }}
+            {% for error in form.email.errors %}
+              <div class="invalid-feedback d-block">{{ error }}</div>
+            {% endfor %}
+          </div>
+
+          <div class="mb-3">
+            <label for="{{ form.password.id_for_label }}" class="form-label">
+              {{ form.password.label }}
+              {% if is_create %}<span class="text-danger">*</span>{% endif %}
+            </label>
+            {{ form.password }}
+            <div class="form-text">{{ form.password.help_text }}</div>
+            {% for error in form.password.errors %}
+              <div class="invalid-feedback d-block">{{ error }}</div>
+            {% endfor %}
+          </div>
+
+          <div class="mb-3">
+            <label for="{{ form.auth_key.id_for_label }}" class="form-label">
+              {{ form.auth_key.label }}
+            </label>
+            {{ form.auth_key }}
+            <div class="form-text">{{ form.auth_key.help_text }}</div>
+            {% for error in form.auth_key.errors %}
+              <div class="invalid-feedback d-block">{{ error }}</div>
+            {% endfor %}
+          </div>
+
+          <div class="mb-3">
+            <label for="{{ form.region.id_for_label }}" class="form-label">Region</label>
+            {{ form.region }}
+            <div class="form-text">
+              The storefront the login starts from. Leave as Global unless the
+              account belongs to a specific country store.
+            </div>
+          </div>
+
+          <div class="form-check mb-4">
+            {{ form.is_active }}
+            <label class="form-check-label" for="{{ form.is_active.id_for_label }}">
+              Active &mdash; include this account in Sync all
+            </label>
+          </div>
+
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-razer" data-busy-text="Saving&hellip;">
+              <i class="bi bi-check-lg me-1"></i>
+              {% if is_create %}Add account{% else %}Save changes{% endif %}
+            </button>
+            <a href="{% url 'accounts:account_list' %}" class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header"><span><i class="bi bi-shield-lock me-1"></i>How credentials are handled</span></div>
+      <div class="card-body" style="font-size:13.3px;">
+        <p>
+          Razer has no API key for this, so the password has to stay
+          <em>recoverable</em> &mdash; a headless browser replays it whenever the
+          saved session cookies expire. It cannot be hashed like a normal
+          password.
+        </p>
+        <p class="mb-2">What is done instead:</p>
+        <ul class="mb-3 ps-3">
+          <li>Encrypted with a Fernet key held in <code>.env</code>, outside the database.</li>
+          <li>Never rendered back into this form or any page.</li>
+          <li>A copied <code>db.sqlite3</code> alone cannot be used to sign in.</li>
+        </ul>
+        <div class="alert alert-light border mb-0 py-2" style="font-size:12.5px;">
+          <i class="bi bi-info-circle me-1"></i>
+          If the account has 2FA on, the TOTP secret is required &mdash; a
+          headless login cannot prompt you for a code.
+        </div>
+      </div>
+    </div>
+
+    {% if not is_create and account %}
+      <div class="card mt-3">
+        <div class="card-header"><span><i class="bi bi-activity me-1"></i>Current state</span></div>
+        <div class="card-body">
+          <div class="detail-grid">
+            <div class="detail-item">
+              <div class="k">Status</div>
+              <div class="v">
+                <span class="badge-soft is-{{ account.status_badge }}">
+                  {{ account.get_status_display }}
+                </span>
+              </div>
+            </div>
+            <div class="detail-item">
+              <div class="k">Last login</div>
+              <div class="v">{{ account.last_login_at|date:"d M Y, H:i"|default:"Never" }}</div>
+            </div>
+            <div class="detail-item">
+              <div class="k">Last sync</div>
+              <div class="v">{{ account.last_sync_at|date:"d M Y, H:i"|default:"Never" }}</div>
+            </div>
+            <div class="detail-item">
+              <div class="k">Synced orders</div>
+              <div class="v">{{ account.orders.count }}</div>
+            </div>
+          </div>
+          {% if account.last_error %}
+            <div class="alert alert-danger mt-3 mb-0 py-2" style="font-size:12.5px;">
+              <strong>Last error:</strong> {{ account.last_error }}
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

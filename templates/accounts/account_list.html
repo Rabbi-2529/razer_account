@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+
+{% block title %}Razer Accounts{% endblock %}
+{% block page_title %}Razer Accounts{% endblock %}
+{% block page_subtitle %}
+  {{ accounts|length }} account{{ accounts|length|pluralize }} added
+{% endblock %}
+
+{% block topbar_actions %}
+  <form method="post" action="{% url 'accounts:sync_all' %}" class="d-inline" data-busy="1">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-sm btn-outline-dark" data-busy-text="Syncing&hellip;">
+      <i class="bi bi-arrow-repeat me-1"></i>Sync all
+    </button>
+  </form>
+  <a href="{% url 'accounts:account_create' %}" class="btn btn-sm btn-razer">
+    <i class="bi bi-plus-lg me-1"></i>Add account
+  </a>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <span><i class="bi bi-person-badge me-1"></i>Accounts</span>
+  </div>
+  <div class="card-body">
+    {% if accounts %}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0" id="accountsTable">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Region</th>
+              <th>Status</th>
+              <th>2FA</th>
+              <th class="text-end">Orders</th>
+              <th class="text-end">Today</th>
+              <th>Last login</th>
+              <th>Last sync</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for account in accounts %}
+              <tr>
+                <td>
+                  <div class="fw-semibold">{{ account.label|default:account.email }}</div>
+                  {% if account.label %}
+                    <div class="text-muted" style="font-size:11.5px;">{{ account.email }}</div>
+                  {% endif %}
+                  {% if not account.is_active %}
+                    <span class="badge-soft is-secondary">Inactive</span>
+                  {% endif %}
+                </td>
+                <td>{{ account.region.name|default:"Global" }}</td>
+                <td>
+                  <span class="badge-soft is-{{ account.status_badge }}">
+                    {{ account.get_status_display }}
+                  </span>
+                  {% if account.last_error %}
+                    <div class="text-danger text-truncate" style="font-size:11.5px;max-width:220px;"
+                         title="{{ account.last_error }}">
+                      {{ account.last_error }}
+                    </div>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if account.has_2fa %}
+                    <i class="bi bi-shield-check text-success" title="TOTP secret stored"></i>
+                  {% else %}
+                    <i class="bi bi-dash text-muted"></i>
+                  {% endif %}
+                </td>
+                <td class="text-end">{{ account.order_count }}</td>
+                <td class="text-end">
+                  {% if account.today_count %}
+                    <span class="badge-soft is-success">{{ account.today_count }}</span>
+                  {% else %}
+                    <span class="text-muted">0</span>
+                  {% endif %}
+                </td>
+                <td style="font-size:12.5px;">
+                  {{ account.last_login_at|date:"d M, H:i"|default:"&mdash;" }}
+                </td>
+                <td style="font-size:12.5px;">
+                  {{ account.last_sync_at|date:"d M, H:i"|default:"&mdash;" }}
+                </td>
+                <td class="text-end">
+                  <div class="d-inline-flex gap-1">
+                    <form method="post" action="{% url 'accounts:account_login' account.pk %}"
+                          data-busy="1" class="d-inline">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-sm btn-outline-primary"
+                              data-busy-text="Logging in&hellip;"
+                              title="Log in to Razer and save the session">
+                        <i class="bi bi-box-arrow-in-right"></i>
+                      </button>
+                    </form>
+
+                    <form method="post" action="{% url 'accounts:account_sync' account.pk %}"
+                          data-busy="1" class="d-inline">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-sm btn-outline-success"
+                              data-busy-text="Syncing&hellip;"
+                              {% if not account.is_logged_in %}disabled
+                              title="Log this account in first"{% else %}
+                              title="Pull order history"{% endif %}>
+                        <i class="bi bi-arrow-repeat"></i>
+                      </button>
+                    </form>
+
+                    <a href="{% url 'accounts:order_list' %}?account={{ account.pk }}"
+                       class="btn btn-sm btn-outline-dark" title="View this account's orders">
+                      <i class="bi bi-receipt"></i>
+                    </a>
+
+                    <a href="{% url 'accounts:account_edit' account.pk %}"
+                       class="btn btn-sm btn-outline-secondary" title="Edit">
+                      <i class="bi bi-pencil"></i>
+                    </a>
+
+                    <form method="post" action="{% url 'accounts:account_delete' account.pk %}"
+                          class="d-inline js-confirm-delete"
+                          data-email="{{ account.email }}">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete">
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <i class="bi bi-person-plus"></i>
+        <h3>No accounts yet</h3>
+        <p>
+          Add a Razer Gold account with its email and password. The app signs in
+          with a headless browser, keeps the session, then pulls that account's
+          order history.
+        </p>
+        <a href="{% url 'accounts:account_create' %}" class="btn btn-razer">
+          <i class="bi bi-plus-lg me-1"></i>Add account
+        </a>
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="alert alert-light border mt-3 mb-0" style="font-size:13px;">
+  <i class="bi bi-info-circle me-1"></i>
+  <strong>Log in</strong> runs a headless browser and can take up to a minute.
+  <strong>Sync</strong> then pulls that account's transaction history into the
+  Orders table, where you can filter it by date.
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(function () {
+  $(".js-confirm-delete").on("submit", function () {
+    return window.confirm(
+      "Delete " + $(this).data("email") + "?\n\n" +
+      "Its stored credentials, saved session and all synced orders for this " +
+      "account are removed from this app. Nothing changes on Razer's side. " +
+      "This cannot be undone."
+    );
+  });
+});
+</script>
+{% endblock %}

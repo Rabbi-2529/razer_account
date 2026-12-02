@@ -1,0 +1,349 @@
+/* ==========================================================================
+   razer_account dashboard theme
+   Dark sidebar + light workspace. Razer green is the single accent colour,
+   used only for emphasis so status colours stay readable.
+   ========================================================================== */
+
+:root {
+  --rz-green: #44d62c;
+  --rz-green-dark: #35ab22;
+  --rz-ink: #0f1115;
+  --rz-ink-soft: #171a21;
+  --rz-ink-line: #262b35;
+  --rz-surface: #f4f6f9;
+  --rz-card: #ffffff;
+  --rz-border: #e4e8ef;
+  --rz-text: #1f2430;
+  --rz-muted: #6b7280;
+  --sidebar-w: 248px;
+}
+
+* { box-sizing: border-box; }
+
+body.app-body {
+  margin: 0;
+  background: var(--rz-surface);
+  color: var(--rz-text);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+}
+
+/* ---------- Shell ---------- */
+.app-shell { display: flex; min-height: 100vh; }
+
+.app-sidebar {
+  width: var(--sidebar-w);
+  flex: 0 0 var(--sidebar-w);
+  background: var(--rz-ink);
+  color: #cfd4dd;
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 1040;
+  transition: transform .2s ease;
+}
+
+.sidebar-brand {
+  display: flex; align-items: center; gap: 10px;
+  padding: 18px 18px;
+  border-bottom: 1px solid var(--rz-ink-line);
+}
+.brand-mark {
+  width: 32px; height: 32px; border-radius: 8px;
+  display: grid; place-items: center;
+  background: var(--rz-green); color: #06230a; font-size: 17px;
+}
+.brand-text { color: #fff; font-size: 15px; letter-spacing: .02em; }
+.brand-text strong { color: var(--rz-green); font-weight: 700; }
+
+.sidebar-nav { padding: 14px 10px; flex: 1 1 auto; overflow-y: auto; }
+.sidebar-nav .nav-item {
+  display: flex; align-items: center; gap: 11px;
+  padding: 10px 12px; margin-bottom: 3px;
+  border-radius: 8px;
+  color: #aeb5c2; text-decoration: none;
+  font-weight: 500; font-size: 13.5px;
+  transition: background .15s, color .15s;
+}
+.sidebar-nav .nav-item i { font-size: 16px; width: 18px; text-align: center; }
+.sidebar-nav .nav-item:hover { background: var(--rz-ink-soft); color: #fff; }
+.sidebar-nav .nav-item.is-active {
+  background: var(--rz-ink-soft);
+  color: #fff;
+  box-shadow: inset 3px 0 0 var(--rz-green);
+}
+
+.sidebar-foot { padding: 14px; border-top: 1px solid var(--rz-ink-line); }
+.sidebar-user {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: #9aa2b1; margin-bottom: 10px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sidebar-user i { font-size: 18px; color: var(--rz-green); }
+
+.app-main {
+  flex: 1 1 auto;
+  margin-left: var(--sidebar-w);
+  min-width: 0;
+  display: flex; flex-direction: column;
+}
+
+.app-topbar {
+  background: #fff;
+  border-bottom: 1px solid var(--rz-border);
+  padding: 14px 24px;
+  display: flex; align-items: center; gap: 16px;
+  position: sticky; top: 0; z-index: 1020;
+}
+.topbar-title { flex: 1 1 auto; min-width: 0; }
+.topbar-title h1 { font-size: 19px; font-weight: 650; margin: 0; }
+.topbar-title p { margin: 2px 0 0; font-size: 12.5px; color: var(--rz-muted); }
+.topbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.app-content { padding: 22px 24px 48px; min-width: 0; }
+
+/* A wide order table scrolls inside its own card rather than widening the
+   page -- otherwise the sidebar and topbar scroll sideways with it.
+   DataTables 2.x rebuilds its own layout and drops any wrapper we put around
+   the table, so the scroll has to be set on the cell it ends up in. */
+.app-content .table-responsive { overflow-x: auto; }
+.dt-container { min-width: 0; max-width: 100%; }
+.dt-container .dt-layout-table { min-width: 0; }
+.dt-container .dt-layout-table > div { overflow-x: auto; max-width: 100%; }
+.message-stack { margin-bottom: 16px; }
+.message-stack .alert { font-size: 13.5px; }
+
+/* ---------- Cards ---------- */
+.card {
+  background: var(--rz-card);
+  border: 1px solid var(--rz-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+}
+.card-header {
+  background: transparent;
+  border-bottom: 1px solid var(--rz-border);
+  padding: 14px 18px;
+  font-weight: 600; font-size: 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.card-body { padding: 18px; }
+
+/* ---------- Stat tiles ---------- */
+.stat-grid {
+  display: grid; gap: 14px; margin-bottom: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+.stat-tile {
+  background: #fff; border: 1px solid var(--rz-border);
+  border-radius: 12px; padding: 15px 17px;
+  display: flex; align-items: flex-start; gap: 13px;
+}
+.stat-icon {
+  width: 38px; height: 38px; border-radius: 10px; flex: 0 0 38px;
+  display: grid; place-items: center; font-size: 17px;
+}
+.stat-icon.is-green { background: rgba(68, 214, 44, .13); color: var(--rz-green-dark); }
+.stat-icon.is-blue  { background: rgba(13, 110, 253, .11); color: #0d6efd; }
+.stat-icon.is-amber { background: rgba(255, 193, 7, .16);  color: #b58100; }
+.stat-icon.is-red   { background: rgba(220, 53, 69, .11);  color: #dc3545; }
+.stat-icon.is-grey  { background: rgba(108, 117, 125, .12); color: #6c757d; }
+.stat-meta { min-width: 0; }
+.stat-label {
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--rz-muted); font-weight: 600; margin-bottom: 2px;
+}
+.stat-value { font-size: 21px; font-weight: 680; line-height: 1.15; }
+.stat-hint { font-size: 12px; color: var(--rz-muted); margin-top: 2px; }
+
+/* Today's answer banner */
+.today-banner {
+  border-radius: 12px; padding: 16px 18px; margin-bottom: 18px;
+  display: flex; align-items: center; gap: 14px;
+  border: 1px solid transparent;
+}
+.today-banner i { font-size: 26px; flex: 0 0 auto; }
+.today-banner.has-orders {
+  background: rgba(68, 214, 44, .10);
+  border-color: rgba(68, 214, 44, .35);
+  color: #1d5d11;
+}
+.today-banner.no-orders {
+  background: #fff; border-color: var(--rz-border); color: var(--rz-muted);
+}
+.today-banner h2 { font-size: 15.5px; margin: 0 0 2px; font-weight: 650; }
+.today-banner p { margin: 0; font-size: 13px; }
+.today-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.today-chips .chip {
+  background: #fff; border: 1px solid rgba(68, 214, 44, .4);
+  color: #1d5d11; border-radius: 999px;
+  padding: 2px 10px; font-size: 12px; font-weight: 500;
+}
+
+/* ---------- Filter bar ---------- */
+.filter-bar { margin-bottom: 18px; }
+.filter-grid {
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  align-items: end;
+}
+.filter-grid label {
+  display: block; font-size: 12px; font-weight: 600;
+  color: var(--rz-muted); margin-bottom: 4px;
+}
+.preset-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.preset-row .btn { font-size: 12.5px; }
+
+/* ---------- Tables ---------- */
+table.dataTable { font-size: 13.2px; border-collapse: separate !important; }
+table.dataTable thead th {
+  background: #f8fafc;
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em;
+  color: #55607a; font-weight: 650;
+  border-bottom: 1px solid var(--rz-border) !important;
+  white-space: nowrap;
+}
+table.dataTable tbody td { vertical-align: middle; }
+table.dataTable tbody tr.row-today { background: rgba(68, 214, 44, .06); }
+table.dataTable tbody tr:hover { background: #f6f8fb; }
+.dt-container .dt-paging .page-link { font-size: 13px; }
+.dt-container .dt-length select,
+.dt-container .dt-search input { font-size: 13px; }
+.dt-container .dt-info { font-size: 12.5px; color: var(--rz-muted); }
+
+.txn-num { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.3px; }
+.cell-desc { max-width: 320px; }
+.amount-cell { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+
+.badge-soft {
+  padding: 3px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; display: inline-block;
+}
+.badge-soft.is-success { background: rgba(25, 135, 84, .12);  color: #146c43; }
+.badge-soft.is-warning { background: rgba(255, 193, 7, .18);  color: #8a6100; }
+.badge-soft.is-danger  { background: rgba(220, 53, 69, .12);  color: #b02a37; }
+.badge-soft.is-secondary { background: rgba(108, 117, 125, .14); color: #495057; }
+
+.today-flag {
+  font-size: 10.5px; font-weight: 700; color: var(--rz-green-dark);
+  background: rgba(68, 214, 44, .15);
+  padding: 1px 6px; border-radius: 4px; margin-left: 6px;
+  text-transform: uppercase; letter-spacing: .04em;
+}
+
+/* ---------- Select2 polish ---------- */
+.select2-container--bootstrap-5 .select2-selection { min-height: 36px; font-size: 13.5px; }
+.select2-container--bootstrap-5.select2-container--focus .select2-selection,
+.select2-container--bootstrap-5.select2-container--open  .select2-selection {
+  border-color: var(--rz-green);
+  box-shadow: 0 0 0 .2rem rgba(68, 214, 44, .2);
+}
+.select2-container--bootstrap-5 .select2-dropdown .select2-results__option--highlighted {
+  background: var(--rz-green) !important; color: #06230a !important;
+}
+
+/* ---------- Buttons / focus ---------- */
+.btn-razer {
+  background: var(--rz-green); border-color: var(--rz-green);
+  color: #06230a; font-weight: 600;
+}
+.btn-razer:hover, .btn-razer:focus {
+  background: var(--rz-green-dark); border-color: var(--rz-green-dark); color: #fff;
+}
+.form-control:focus, .form-select:focus {
+  border-color: var(--rz-green);
+  box-shadow: 0 0 0 .2rem rgba(68, 214, 44, .18);
+}
+
+/* ---------- Calendar ---------- */
+.calendar-legend {
+  display: flex; gap: 14px; flex-wrap: wrap;
+  font-size: 12px; color: var(--rz-muted); font-weight: 500;
+}
+.calendar-legend .dot {
+  display: inline-block; width: 9px; height: 9px;
+  border-radius: 50%; margin-right: 5px;
+}
+
+#orderCalendar { font-size: 13.5px; }
+#orderCalendar .fc .fc-toolbar-title { font-size: 17px; font-weight: 650; }
+#orderCalendar .fc .fc-button {
+  background: #fff; border-color: var(--rz-border); color: var(--rz-text);
+  font-size: 12.5px; font-weight: 550; text-transform: capitalize;
+  padding: 5px 11px; box-shadow: none;
+}
+#orderCalendar .fc .fc-button:hover { background: #eef1f6; }
+#orderCalendar .fc .fc-button-primary:not(:disabled).fc-button-active,
+#orderCalendar .fc .fc-button-primary:not(:disabled):active {
+  background: var(--rz-green); border-color: var(--rz-green); color: #06230a;
+}
+#orderCalendar .fc .fc-button:focus { box-shadow: 0 0 0 .2rem rgba(68, 214, 44, .22); }
+#orderCalendar .fc-theme-standard td,
+#orderCalendar .fc-theme-standard th { border-color: var(--rz-border); }
+#orderCalendar .fc .fc-col-header-cell-cushion {
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em;
+  color: #55607a; font-weight: 650; padding: 8px 4px;
+}
+#orderCalendar .fc .fc-daygrid-day-number { font-size: 12.5px; padding: 5px 7px; }
+#orderCalendar .fc .fc-day-today { background: rgba(68, 214, 44, .08) !important; }
+#orderCalendar .fc .fc-day-today .fc-daygrid-day-number {
+  font-weight: 700; color: var(--rz-green-dark);
+}
+#orderCalendar .fc-event {
+  border-radius: 5px; font-size: 11.8px; font-weight: 600;
+  padding: 1px 5px; cursor: pointer; border: none;
+}
+#orderCalendar .fc-event:hover { filter: brightness(1.08); }
+#orderCalendar .fc .fc-daygrid-day.fc-day-other { background: #fafbfd; }
+
+/* ---------- Detail modal ---------- */
+.detail-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px 18px; margin-bottom: 4px;
+}
+.detail-item .k {
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--rz-muted); font-weight: 600;
+}
+.detail-item .v { font-size: 13.8px; font-weight: 500; word-break: break-word; }
+.raw-json {
+  background: #0f1115; color: #d7dbe3;
+  border-radius: 8px; padding: 13px;
+  font-size: 12px; max-height: 320px; overflow: auto;
+  font-family: ui-monospace, Consolas, monospace;
+  white-space: pre-wrap; word-break: break-word; margin: 0;
+}
+
+/* ---------- Auth screen ---------- */
+.auth-wrap {
+  min-height: 100vh; display: grid; place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 0%, #1b2029 0%, #0b0d11 60%);
+}
+.auth-card {
+  width: 100%; max-width: 390px;
+  background: #fff; border-radius: 14px; padding: 30px 28px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+}
+.auth-brand { text-align: center; margin-bottom: 22px; }
+.auth-brand .brand-mark {
+  width: 46px; height: 46px; border-radius: 12px; margin: 0 auto 10px; font-size: 23px;
+}
+.auth-brand h1 { font-size: 18px; font-weight: 650; margin: 0; }
+.auth-brand p { font-size: 13px; color: var(--rz-muted); margin: 3px 0 0; }
+
+/* ---------- Empty state ---------- */
+.empty-state { text-align: center; padding: 42px 20px; color: var(--rz-muted); }
+.empty-state i { font-size: 38px; color: #c3cad6; display: block; margin-bottom: 12px; }
+.empty-state h3 { font-size: 16px; color: var(--rz-text); font-weight: 620; }
+.empty-state p { font-size: 13.5px; max-width: 420px; margin: 6px auto 16px; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 991.98px) {
+  .app-sidebar { transform: translateX(-100%); }
+  .app-sidebar.is-open { transform: translateX(0); box-shadow: 0 0 40px rgba(0,0,0,.4); }
+  .app-main { margin-left: 0; }
+  .app-content { padding: 16px; }
+  .app-topbar { padding: 12px 16px; }
+}
