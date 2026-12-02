@@ -281,12 +281,10 @@
       }
     });
 
-    // The filter bar deliberately submits the form rather than redrawing the
-    // table in place: the stat tiles above are rendered server-side from the
-    // same filter, so a silent table-only redraw would leave the headline
-    // numbers describing a different query than the rows below them.
-    $("#filterForm").on("submit", function () {
-      table.state.clear();
-    });
+    // The filter bar deliberately submits the form and reloads rather than
+    // redrawing the table in place: the stat tiles above are rendered
+    // server-side from the same filter, so a silent table-only redraw would
+    // leave the headline numbers describing a different query than the rows
+    // below them. The reload resets the table, so there is nothing to do here.
   });
 })(jQuery);
