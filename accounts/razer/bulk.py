@@ -147,3 +147,74 @@ def start_bulk_balance(accounts):
     )
     thread.start()
     return len(ids)
+
+
+# --------------------------------------------------------------------------
+# Bulk sync (today's orders only)
+# --------------------------------------------------------------------------
+def _sync_one(account):
+    """Sync one account's orders for today. Returns (created, updated); never raises."""
+    try:
+        run = order_service.sync_account_orders(
+            account, stop_when_known=True, today_only=True
+        )
+        return run.orders_created, run.orders_updated
+    except order_service.SyncError as exc:
+        logger.warning("Bulk sync failed for %s: %s", account.email, exc)
+    except Exception:  # pragma: no cover - unexpected failure
+        logger.exception("Bulk sync crashed for %s", account.email)
+    return 0, 0
+
+
+def _run_sync(account_ids):
+    """Thread body for a bulk sync. One account at a time; owns its connection."""
+    synced = created = updated = 0
+    try:
+        for account_id in account_ids:
+            try:
+                account = RazerAccount.objects.get(pk=account_id)
+            except RazerAccount.DoesNotExist:
+                continue
+            if not account.is_logged_in:
+                continue
+            new, upd = _sync_one(account)
+            synced += 1
+            created += new
+            updated += upd
+
+        logger.info(
+            "Bulk sync done: %d account(s), %d new, %d updated",
+            synced, created, updated,
+        )
+    finally:
+        with _lock:
+            _active.difference_update(account_ids)
+        # Release this thread's own DB connection, as the login/balance runs do.
+        connection.close()
+
+
+def start_bulk_sync(accounts):
+    """
+    Kick off a background sync of today's orders for every logged-in account.
+
+    Like "Log in all", the web request returns immediately and the work runs in
+    a single daemon thread, one account at a time. Returns the number queued.
+    Only the current day is read -- past days are already saved and cannot
+    change, so they are never re-fetched.
+    """
+    ids = [a.pk for a in accounts if a.is_logged_in]
+    with _lock:
+        ids = [i for i in ids if i not in _active]
+        _active.update(ids)
+
+    if not ids:
+        return 0
+
+    thread = threading.Thread(
+        target=_run_sync,
+        args=(ids,),
+        name="razer-bulk-sync",
+        daemon=True,
+    )
+    thread.start()
+    return len(ids)

@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+
+{% block title %}Order {{ order.txn_num }} &middot; Razer Account{% endblock %}
+{% block page_title %}Order detail{% endblock %}
+{% block page_subtitle %}
+  {{ order.txn_num }}
+  &middot; {{ order.account.label|default:order.account.email }}
+  &middot; {{ order.txn_date|date:"d M Y, H:i" }}
+{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'accounts:order_detail_page' order.pk %}?refresh=1"
+     class="btn btn-sm btn-outline-dark" title="Re-fetch this order's detail from Razer">
+    <i class="bi bi-arrow-clockwise me-1"></i>Re-fetch from Razer
+  </a>
+  <a href="{% url 'accounts:order_list' %}?account={{ order.account.pk }}"
+     class="btn btn-sm btn-outline-secondary">
+    <i class="bi bi-arrow-left me-1"></i>Back to orders
+  </a>
+{% endblock %}
+
+{% block content %}
+
+{# ---- Headline summary ---- #}
+<div class="card">
+  <div class="card-header">
+    <span><i class="bi bi-receipt-cutoff me-1"></i>Summary</span>
+    <span>
+      <span class="badge-soft is-{{ order.status_badge }}">{{ order.status_text }}</span>
+      {% if is_today %}<span class="today-flag">today</span>{% endif %}
+    </span>
+  </div>
+  <div class="card-body">
+    <div class="detail-grid">
+      <div class="detail-item"><div class="k">Transaction no.</div>
+        <div class="v txn-num">{{ order.txn_num }}</div></div>
+      <div class="detail-item"><div class="k">Date / time</div>
+        <div class="v">{{ order.txn_date|date:"d M Y, H:i" }}</div></div>
+      <div class="detail-item"><div class="k">Account</div>
+        <div class="v">{{ order.account.label|default:order.account.email }}
+          {% if order.account.label %}<div class="text-muted" style="font-size:11.5px;">{{ order.account.email }}</div>{% endif %}
+        </div></div>
+      <div class="detail-item"><div class="k">Region</div>
+        <div class="v">{{ order.account.region.name|default:"Global" }}</div></div>
+      <div class="detail-item"><div class="k">Description</div>
+        <div class="v">{{ order.description|default:"-" }}</div></div>
+      <div class="detail-item"><div class="k">Type</div>
+        <div class="v"><span class="badge-soft is-secondary">{{ txn_type }}</span></div></div>
+      <div class="detail-item"><div class="k">Amount</div>
+        <div class="v amount-cell">{{ order.amount|floatformat:2 }}
+          <span class="text-muted" style="font-weight:400;font-size:11.5px;">{{ order.currency_code }}</span>
+        </div></div>
+      <div class="detail-item"><div class="k">Status</div>
+        <div class="v"><span class="badge-soft is-{{ order.status_badge }}">{{ order.status_text }}</span></div></div>
+      {% if order.status_description %}
+        <div class="detail-item"><div class="k">Status detail</div>
+          <div class="v">{{ order.status_description }}</div></div>
+      {% endif %}
+      <div class="detail-item"><div class="k">Payment method</div>
+        <div class="v">{{ order.payment_method|default:"-" }}</div></div>
+      {% if order.region_id %}
+        <div class="detail-item"><div class="k">Region id</div>
+          <div class="v">{{ order.region_id }}</div></div>
+      {% endif %}
+      <div class="detail-item"><div class="k">Last synced</div>
+        <div class="v">{{ order.synced_at|date:"d M Y, H:i" }}</div></div>
+    </div>
+  </div>
+</div>
+
+{# ---- Line items ---- #}
+{% if line_items %}
+  <div class="card">
+    <div class="card-header"><span><i class="bi bi-box-seam me-1"></i>Items</span></div>
+    <div class="card-body">
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead>
+            <tr><th>Product</th><th>Qty</th><th class="text-end">Amount</th><th>Code / PIN</th></tr>
+          </thead>
+          <tbody>
+            {% for item in line_items %}
+              <tr>
+                <td>{{ item.name }}</td>
+                <td>{{ item.quantity }}</td>
+                <td class="text-end amount-cell">{{ item.amount }}</td>
+                <td class="txn-num">{{ item.code }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+{% if detail_error %}
+  <div class="alert alert-warning py-2" style="font-size:13px;">
+    <strong>Live detail unavailable:</strong> {{ detail_error }}<br>
+    The synced summary above is still accurate.
+    <a href="{% url 'accounts:order_detail_page' order.pk %}?refresh=1">Try again</a>.
+  </div>
+{% endif %}
+
+{# ---- Raw payloads ---- #}
+<div class="card">
+  <div class="card-header"><span><i class="bi bi-braces me-1"></i>Raw history row</span></div>
+  <div class="card-body">
+    <pre class="raw-json mb-0">{{ raw_json }}</pre>
+  </div>
+</div>
+
+{% if detail_json %}
+  <div class="card">
+    <div class="card-header"><span><i class="bi bi-braces-asterisk me-1"></i>Raw detail payload</span></div>
+    <div class="card-body">
+      <pre class="raw-json mb-0">{{ detail_json }}</pre>
+    </div>
+  </div>
+{% endif %}
+
+{% endblock %}

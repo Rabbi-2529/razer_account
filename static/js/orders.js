@@ -144,10 +144,15 @@
           className: "text-end",
           render: function (data, type, row) {
             return (
+              '<div class="d-inline-flex gap-1">' +
               '<button type="button" class="btn btn-sm btn-outline-dark js-detail" ' +
               'data-url="' +
               escapeHtml(row.detail_url) +
-              '"><i class="bi bi-eye"></i></button>'
+              '" title="Quick view"><i class="bi bi-eye"></i></button>' +
+              '<a class="btn btn-sm btn-outline-secondary" href="' +
+              escapeHtml(row.detail_page_url) +
+              '" title="Open full detail page"><i class="bi bi-box-arrow-up-right"></i></a>' +
+              "</div>"
             );
           }
         }

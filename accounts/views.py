@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import timedelta
 from decimal import Decimal
@@ -65,15 +66,32 @@ def account_list(request):
         "silver": sum((a.silver_balance for a in accounts), Decimal("0.00")),
     }
 
+    # "Sync all" runs in a background thread, possibly in a different Gunicorn
+    # worker than the one rendering this page, so an in-memory flag would not be
+    # seen here. Each account's sync opens a SyncRun and closes it when done, so
+    # an open (or just-closed) run is the cross-worker signal that a batch is
+    # live. The 30-minute floor keeps a crashed, never-closed run from pinning
+    # the banner on forever.
+    now = timezone.now()
+    sync_in_progress = (
+        SyncRun.objects.filter(account__owner=request.user)
+        .filter(
+            Q(finished_at__isnull=True, started_at__gte=now - timedelta(minutes=30))
+            | Q(finished_at__gte=now - timedelta(seconds=20))
+        )
+        .exists()
+    )
+
     return render(
         request,
         "accounts/account_list.html",
         {
             "accounts": accounts,
             "summary": summary,
-            # While any login is in flight, the page auto-refreshes so the
-            # user watches accounts flip from "Logging in" to Online/Error.
-            "auto_refresh": summary["logging_in"] > 0,
+            "sync_in_progress": sync_in_progress,
+            # While any login or sync is in flight, the page auto-refreshes so
+            # the user watches accounts flip state and today's counts tick up.
+            "auto_refresh": summary["logging_in"] > 0 or sync_in_progress,
             "active_nav": "accounts",
         },
     )
@@ -215,7 +233,14 @@ def account_sync(request, pk):
 @login_required
 @require_POST
 def sync_all(request):
-    """Sync every active, logged-in account. Partial failure is reported, not fatal."""
+    """
+    Sync today's orders for every logged-in account, in the background.
+
+    The work runs in a daemon thread (one account at a time) so the request
+    returns at once instead of blocking the page for the whole batch; the
+    account list then polls for progress. Only the current day is read -- past
+    days are already saved and cannot change.
+    """
     accounts = RazerAccount.objects.filter(
         owner=request.user, is_active=True, status=RazerAccount.STATUS_ONLINE
     )
@@ -225,26 +250,16 @@ def sync_all(request):
         )
         return redirect("accounts:account_list")
 
-    created = updated = 0
-    failures = []
-    for account in accounts:
-        try:
-            run = order_service.sync_account_orders(account, stop_when_known=True)
-            created += run.orders_created
-            updated += run.orders_updated
-        except SyncError as exc:
-            failures.append(f"{account.email}: {exc}")
-
-    if created or updated:
+    queued = bulk_service.start_bulk_sync(accounts)
+    if queued:
         messages.success(
-            request, f"Synced {accounts.count()} account(s): {created} new, {updated} updated."
+            request,
+            f"Syncing today's orders for {queued} account(s) in the background, "
+            "one at a time. This page refreshes as each finishes.",
         )
-    if failures:
-        messages.error(request, "Some accounts failed -- " + " | ".join(failures[:5]))
-    elif not created and not updated:
-        messages.info(request, "Already up to date; nothing new found.")
-
-    return redirect("accounts:order_list")
+    else:
+        messages.info(request, "Those accounts are already being synced.")
+    return redirect("accounts:account_list")
 
 
 # ==========================================================================
@@ -654,6 +669,9 @@ def order_datatable(request):
                 "status_description": order.status_description,
                 "payment_method": order.payment_method or "-",
                 "detail_url": reverse("accounts:order_detail", args=[order.pk]),
+                "detail_page_url": reverse(
+                    "accounts:order_detail_page", args=[order.pk]
+                ),
             }
         )
 
@@ -721,6 +739,54 @@ def order_detail(request, pk):
         "detail_error": detail_error,
     }
     return JsonResponse(payload)
+
+
+@login_required
+def order_detail_page(request, pk):
+    """
+    Full, shareable page for one order -- the same information the quick-view
+    modal shows, but on its own URL with the raw payloads laid out in full.
+
+    Like the modal, the per-order detail is fetched from Razer the first time
+    (or when ?refresh=1) and cached on the row, so a reload costs nothing.
+    """
+    order = get_object_or_404(
+        Order.objects.select_related("account", "account__region"),
+        pk=pk,
+        account__owner=request.user,
+    )
+
+    refresh = request.GET.get("refresh") == "1"
+    detail_error = None
+    if order.detail_raw is None or refresh:
+        try:
+            order.detail_raw = order_service.fetch_order_detail(
+                order.account, order.txn_num
+            )
+            order.save(update_fields=["detail_raw"])
+        except SyncError as exc:
+            detail_error = str(exc)
+            logger.info("Detail fetch failed for %s: %s", order.txn_num, exc)
+
+    detail_json = None
+    if order.detail_raw:
+        detail_json = json.dumps(order.detail_raw, indent=2, ensure_ascii=False)
+
+    return render(
+        request,
+        "orders/order_detail.html",
+        {
+            "order": order,
+            "txn_type": (order.txn_tab_type or "-").replace("_", " ").title(),
+            "line_items": _extract_line_items(order.detail_raw),
+            "detail_error": detail_error,
+            "raw_json": json.dumps(order.raw or {}, indent=2, ensure_ascii=False),
+            "detail_json": detail_json,
+            "is_today": timezone.localtime(order.txn_date).date()
+            == timezone.localdate(),
+            "active_nav": "orders",
+        },
+    )
 
 
 def _extract_line_items(detail_raw):

@@ -185,7 +185,9 @@ def fetch_balances(account):
 # --------------------------------------------------------------------------
 # Sync
 # --------------------------------------------------------------------------
-def sync_account_orders(account, max_pages=None, page_size=None, stop_when_known=False):
+def sync_account_orders(
+    account, max_pages=None, page_size=None, stop_when_known=False, today_only=False
+):
     """
     Pull transaction history for one account into the Order table.
 
@@ -193,11 +195,18 @@ def sync_account_orders(account, max_pages=None, page_size=None, stop_when_known
     exists locally -- right for a frequent refresh, wrong for a first import,
     so the default walks the full history.
 
+    `today_only=True` reads just the current local day. History is newest-first
+    and an order cannot be placed on a past day, so once a row older than today
+    is seen there is nothing new below it: the walk stops and the older rows
+    already saved are left exactly as they are. This is the cheap refresh the
+    "Sync all" button uses -- it never re-reads days that can no longer change.
+
     Returns the SyncRun record. Raises SyncError on failure (after recording
     the failed run, so the dashboard can show why).
     """
     max_pages = max_pages or settings.RAZER_SYNC_MAX_PAGES
     page_size = page_size or settings.RAZER_SYNC_PAGE_SIZE
+    cutoff = timezone.localdate() if today_only else None
 
     run = SyncRun.objects.create(account=account)
 
@@ -233,9 +242,18 @@ def sync_account_orders(account, max_pages=None, page_size=None, stop_when_known
             if not rows:
                 break
 
-            created, updated, all_known = _upsert_rows(account, rows)
+            created, updated, all_known, reached_old = _upsert_rows(
+                account, rows, cutoff
+            )
             created_total += created
             updated_total += updated
+
+            if today_only and reached_old:
+                logger.info(
+                    "Sync for %s stopped at page %d: reached orders older than today",
+                    account.email, page,
+                )
+                break
 
             if stop_when_known and all_known:
                 logger.info(
@@ -272,16 +290,20 @@ def sync_account_orders(account, max_pages=None, page_size=None, stop_when_known
     return finish(True, message, pages_done, created_total, updated_total)
 
 
-def _upsert_rows(account, rows):
+def _upsert_rows(account, rows, cutoff=None):
     """
     Write a page of history rows.
 
-    Returns (created, updated, all_known) where all_known says every row on
-    the page already existed, which is how an incremental sync knows to stop.
+    Returns (created, updated, all_known, reached_old):
+      - all_known says every row on the page already existed, which is how an
+        incremental sync knows to stop.
+      - reached_old says a row older than `cutoff` (a local date) was seen and
+        skipped; a today-only sync uses it to stop walking into past days.
     """
     created = 0
     updated = 0
     seen_any_new = False
+    reached_old = False
 
     with transaction.atomic():
         for row in rows:
@@ -299,6 +321,15 @@ def _upsert_rows(account, rows):
                 )
                 continue
 
+            if cutoff is not None:
+                local_date = timezone.localtime(fields["txn_date"]).date()
+                if local_date < cutoff:
+                    # Older than the day being synced. Leave the row that is
+                    # already saved untouched and flag that we have run past the
+                    # window -- the caller stops here.
+                    reached_old = True
+                    continue
+
             _, was_created = Order.objects.update_or_create(
                 account=account, txn_num=txn_num, defaults=fields
             )
@@ -308,4 +339,4 @@ def _upsert_rows(account, rows):
             else:
                 updated += 1
 
-    return created, updated, not seen_any_new
+    return created, updated, not seen_any_new, reached_old

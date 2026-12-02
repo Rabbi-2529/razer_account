@@ -42,12 +42,21 @@
 {% block content %}
 
 {% if accounts %}
-  {% if auto_refresh %}
+  {% if summary.logging_in %}
     <div class="alert alert-info d-flex align-items-center gap-2 py-2" id="loginProgress">
       <span class="spinner-border spinner-border-sm"></span>
       <span>
         Logging in {{ summary.logging_in }} account{{ summary.logging_in|pluralize }} in the
         background. This page refreshes automatically&hellip;
+      </span>
+    </div>
+  {% endif %}
+  {% if sync_in_progress %}
+    <div class="alert alert-success d-flex align-items-center gap-2 py-2" id="syncProgress">
+      <span class="spinner-border spinner-border-sm"></span>
+      <span>
+        Syncing today's orders in the background, one account at a time.
+        This page refreshes automatically&hellip;
       </span>
     </div>
   {% endif %}
@@ -248,8 +257,10 @@
 <div class="alert alert-light border mt-3 mb-0" style="font-size:13px;">
   <i class="bi bi-info-circle me-1"></i>
   <strong>Log in all</strong> signs accounts in one at a time in the background
-  and reads each wallet. <strong>Balances</strong> re-reads them later, and
-  <strong>Sync</strong> pulls order history into the Orders table.
+  and reads each wallet. <strong>Balances</strong> re-reads them later.
+  <strong>Sync all</strong> runs in the background too and pulls
+  <em>today's</em> orders into the Orders table &mdash; past days are already
+  saved and never re-read.
 </div>
 {% endblock %}
 
