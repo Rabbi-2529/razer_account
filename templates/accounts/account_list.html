@@ -157,17 +157,17 @@
                     <i class="bi bi-dash text-muted"></i>
                   {% endif %}
                 </td>
-                <td class="text-end amount-cell">{{ account.gold_balance|floatformat:2 }}</td>
-                <td class="text-end amount-cell">{{ account.silver_balance|floatformat:0 }}</td>
-                <td class="text-end">{{ account.order_count }}</td>
-                <td class="text-end">
+                <td class="text-end amount-cell" data-order="{{ account.gold_balance|stringformat:'f' }}">{{ account.gold_balance|floatformat:2 }}</td>
+                <td class="text-end amount-cell" data-order="{{ account.silver_balance|stringformat:'f' }}">{{ account.silver_balance|floatformat:0 }}</td>
+                <td class="text-end" data-order="{{ account.order_count }}">{{ account.order_count }}</td>
+                <td class="text-end" data-order="{{ account.today_count }}">
                   {% if account.today_count %}
                     <span class="badge-soft is-success">{{ account.today_count }}</span>
                   {% else %}
                     <span class="text-muted">0</span>
                   {% endif %}
                 </td>
-                <td style="font-size:12.5px;">
+                <td style="font-size:12.5px;" data-order="{{ account.last_sync_at|date:'U'|default:'0' }}">
                   {{ account.last_sync_at|date:"d M, H:i"|default:"&mdash;" }}
                 </td>
                 <td class="text-end">
@@ -267,7 +267,36 @@
 {% block extra_js %}
 <script>
 $(function () {
-  $(".js-confirm-delete").on("submit", function () {
+  // Searchable / sortable account list. Client-side: the row count is small
+  // and every row carries action-button forms, which are far simpler to keep
+  // working as rendered HTML than to rebuild from a server-side JSON feed.
+  var $accounts = $("#accountsTable");
+  if ($accounts.length && $.fn.DataTable) {
+    $accounts.DataTable({
+      stateSave: true,              // keep search / sort / page across the
+                                    // 5s auto-refresh during a bulk run
+      pageLength: 25,
+      lengthMenu: [[10, 25, 50, 100, -1], ["10", "25", "50", "100", "All"]],
+      order: [[0, "asc"]],
+      columnDefs: [
+        { targets: [3, -1], orderable: false },  // 2FA icon, Actions
+        { targets: -1, searchable: false }       // Actions
+      ],
+      language: {
+        search: "",
+        searchPlaceholder: "Search account, region, status…",
+        lengthMenu: "_MENU_ per page",
+        info: "Showing _START_–_END_ of _TOTAL_ accounts",
+        infoEmpty: "No accounts",
+        infoFiltered: "(filtered from _MAX_ total)",
+        zeroRecords: "No accounts match your search.",
+        emptyTable: "No accounts yet."
+      }
+    });
+  }
+
+  // Delegated so it still fires for rows DataTables has paged out of view.
+  $(document).on("submit", ".js-confirm-delete", function () {
     return window.confirm(
       "Delete " + $(this).data("email") + "?\n\n" +
       "Its stored credentials, saved session and all synced orders for this " +
@@ -277,7 +306,8 @@ $(function () {
   });
 
   {% if auto_refresh %}
-  // Logins run in a background thread; poll the page until none are left.
+  // Logins / syncs run in a background thread; poll the page until none remain.
+  // stateSave above means the table returns to the same search and page.
   window.setTimeout(function () { window.location.reload(); }, 5000);
   {% endif %}
 });
