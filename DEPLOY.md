@@ -123,12 +123,61 @@ systemctl restart razer-account
 
 ## Scheduled sync
 
+Installed and running: every 30 minutes, **as `www-data`**.
+
+Running it as root would be a mistake — SQLite writes journal files next to
+the database, and root-owned ones would lock out the Gunicorn workers.
+
+`/usr/local/bin/razer-sync.sh`:
+
 ```bash
-crontab -e
+#!/bin/bash
+APP=/var/www/razer_account
+export HOME="$APP"
+cd "$APP" || exit 1
+
+echo "----- $(date '+%Y-%m-%d %H:%M:%S %Z') -----"
+./venv/bin/python manage.py sync_orders --incremental 2>&1
+echo "exit: $?"
 ```
 
+The www-data crontab (`crontab -u www-data -e`):
+
 ```cron
-*/30 * * * * cd /var/www/razer_account && ./venv/bin/python manage.py sync_orders --incremental >> /var/log/razer-sync.log 2>&1
+*/30 * * * * /usr/local/bin/razer-sync.sh >> /var/log/razer-sync.log 2>&1
+```
+
+`--incremental` stops at the first history page with nothing new, so a run
+costs one API call per account once it has caught up. Drop the flag for a
+full re-import.
+
+Watch it with:
+
+```bash
+tail -f /var/log/razer-sync.log
+```
+
+With no accounts logged in yet it just reports that each run and exits 0 —
+harmless, and the first real sync starts as soon as one is logged in.
+
+### Log rotation
+
+`/etc/logrotate.d/razer-sync` keeps 8 weekly files. The `su root syslog`
+line is required: `/var/log` is group-writable by `syslog` on Ubuntu, and
+logrotate refuses to touch a file in a directory like that without being
+told which user to rotate as.
+
+```
+/var/log/razer-sync.log {
+    su root syslog
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 644 www-data www-data
+}
 ```
 
 ---
