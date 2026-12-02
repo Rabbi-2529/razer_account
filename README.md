@@ -27,6 +27,9 @@ DataTable with Select2 filters, date presets and full-text search.
 - **DataTable** — paging, sorting and searching all run server-side, so a
   large history stays fast.
 - **Select2 filters** — account, status and transaction type.
+- **Calendar** — a month view colour-coded per day (green = all clean, amber
+  = something pending, red = something failed). Click a day to open the table
+  filtered to that date.
 - **Order detail** — a modal with the full breakdown, fetched live from Razer
   the first time and cached after that.
 - **Encrypted credentials** — Razer passwords and TOTP secrets are encrypted
@@ -88,6 +91,8 @@ That login is the dashboard's own account — it is not a Razer account.
 3. **Sync** (the refresh button) pulls that account's order history.
 4. **Orders** shows the result. The banner at the top answers "anything
    today?"; the presets and date fields cover any other range.
+5. **Calendar** is the same data by month, for spotting which days had
+   activity or trouble at a glance.
 
 Use **Sync all accounts** afterwards to refresh every logged-in account at
 once.
@@ -122,7 +127,7 @@ accounts/
 ├── crypto.py              Fernet encryption for stored credentials
 ├── models.py              Region, RazerAccount, Order, SyncRun
 ├── forms.py               Account form (write-only password) + filter bar
-├── views.py               Dashboard, DataTables endpoint, detail JSON
+├── views.py               Dashboard, DataTables + calendar endpoints, detail
 └── razer/
     ├── login.py           Playwright headless sign-in
     ├── session.py         Cookie jar -> requests.Session + access token
