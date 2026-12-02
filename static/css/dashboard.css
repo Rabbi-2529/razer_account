@@ -224,6 +224,7 @@ table.dataTable tbody tr:hover { background: #f6f8fb; }
 .badge-soft.is-warning { background: rgba(255, 193, 7, .18);  color: #8a6100; }
 .badge-soft.is-danger  { background: rgba(220, 53, 69, .12);  color: #b02a37; }
 .badge-soft.is-secondary { background: rgba(108, 117, 125, .14); color: #495057; }
+.badge-soft.is-info    { background: rgba(13, 110, 253, .12); color: #0a58ca; }
 
 .today-flag {
   font-size: 10.5px; font-weight: 700; color: var(--rz-green-dark);

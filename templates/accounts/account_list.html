@@ -3,22 +3,91 @@
 {% block title %}Razer Accounts{% endblock %}
 {% block page_title %}Razer Accounts{% endblock %}
 {% block page_subtitle %}
-  {{ accounts|length }} account{{ accounts|length|pluralize }} added
+  {{ summary.total }} account{{ summary.total|pluralize }}
+  &middot; {{ summary.online }} online
+  {% if summary.logging_in %}&middot; {{ summary.logging_in }} logging in{% endif %}
 {% endblock %}
 
 {% block topbar_actions %}
-  <form method="post" action="{% url 'accounts:sync_all' %}" class="d-inline" data-busy="1">
-    {% csrf_token %}
-    <button type="submit" class="btn btn-sm btn-outline-dark" data-busy-text="Syncing&hellip;">
-      <i class="bi bi-arrow-repeat me-1"></i>Sync all
-    </button>
-  </form>
-  <a href="{% url 'accounts:account_create' %}" class="btn btn-sm btn-razer">
-    <i class="bi bi-plus-lg me-1"></i>Add account
+  <a href="{% url 'accounts:account_import' %}" class="btn btn-sm btn-razer">
+    <i class="bi bi-upload me-1"></i>Import
+  </a>
+  {% if accounts %}
+    <form method="post" action="{% url 'accounts:login_all' %}" class="d-inline" data-busy="1">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm btn-outline-primary" data-busy-text="Starting&hellip;"
+              title="Log in every account that is not already online">
+        <i class="bi bi-box-arrow-in-right me-1"></i>Log in all
+      </button>
+    </form>
+    <form method="post" action="{% url 'accounts:refresh_all_balances' %}" class="d-inline" data-busy="1">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm btn-outline-dark" data-busy-text="Refreshing&hellip;"
+              title="Re-read balances for all logged-in accounts">
+        <i class="bi bi-wallet2 me-1"></i>Balances
+      </button>
+    </form>
+    <form method="post" action="{% url 'accounts:sync_all' %}" class="d-inline" data-busy="1">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm btn-outline-success" data-busy-text="Syncing&hellip;">
+        <i class="bi bi-arrow-repeat me-1"></i>Sync all
+      </button>
+    </form>
+  {% endif %}
+  <a href="{% url 'accounts:account_create' %}" class="btn btn-sm btn-outline-secondary">
+    <i class="bi bi-plus-lg me-1"></i>Add
   </a>
 {% endblock %}
 
 {% block content %}
+
+{% if accounts %}
+  {% if auto_refresh %}
+    <div class="alert alert-info d-flex align-items-center gap-2 py-2" id="loginProgress">
+      <span class="spinner-border spinner-border-sm"></span>
+      <span>
+        Logging in {{ summary.logging_in }} account{{ summary.logging_in|pluralize }} in the
+        background. This page refreshes automatically&hellip;
+      </span>
+    </div>
+  {% endif %}
+
+  <div class="stat-grid">
+    <div class="stat-tile">
+      <div class="stat-icon is-green"><i class="bi bi-coin"></i></div>
+      <div class="stat-meta">
+        <div class="stat-label">Total gold</div>
+        <div class="stat-value">{{ summary.gold|floatformat:2 }}</div>
+        <div class="stat-hint">across all accounts</div>
+      </div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-icon is-grey"><i class="bi bi-gem"></i></div>
+      <div class="stat-meta">
+        <div class="stat-label">Total silver</div>
+        <div class="stat-value">{{ summary.silver|floatformat:0 }}</div>
+        <div class="stat-hint">across all accounts</div>
+      </div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-icon is-blue"><i class="bi bi-wifi"></i></div>
+      <div class="stat-meta">
+        <div class="stat-label">Online</div>
+        <div class="stat-value">{{ summary.online }}</div>
+        <div class="stat-hint">{{ summary.offline }} offline, {{ summary.error }} error</div>
+      </div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-icon is-amber"><i class="bi bi-hourglass-split"></i></div>
+      <div class="stat-meta">
+        <div class="stat-label">Logging in</div>
+        <div class="stat-value">{{ summary.logging_in }}</div>
+        <div class="stat-hint">in the background</div>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
 <div class="card">
   <div class="card-header">
     <span><i class="bi bi-person-badge me-1"></i>Accounts</span>
@@ -33,9 +102,10 @@
               <th>Region</th>
               <th>Status</th>
               <th>2FA</th>
+              <th class="text-end">Gold</th>
+              <th class="text-end">Silver</th>
               <th class="text-end">Orders</th>
               <th class="text-end">Today</th>
-              <th>Last login</th>
               <th>Last sync</th>
               <th class="text-end">Actions</th>
             </tr>
@@ -54,9 +124,16 @@
                 </td>
                 <td>{{ account.region.name|default:"Global" }}</td>
                 <td>
-                  <span class="badge-soft is-{{ account.status_badge }}">
-                    {{ account.get_status_display }}
-                  </span>
+                  {% if account.is_logging_in %}
+                    <span class="badge-soft is-info">
+                      <span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;"></span>
+                      Logging in
+                    </span>
+                  {% else %}
+                    <span class="badge-soft is-{{ account.status_badge }}">
+                      {{ account.get_status_display }}
+                    </span>
+                  {% endif %}
                   {% if account.last_error %}
                     <div class="text-danger text-truncate" style="font-size:11.5px;max-width:220px;"
                          title="{{ account.last_error }}">
@@ -71,6 +148,8 @@
                     <i class="bi bi-dash text-muted"></i>
                   {% endif %}
                 </td>
+                <td class="text-end amount-cell">{{ account.gold_balance|floatformat:2 }}</td>
+                <td class="text-end amount-cell">{{ account.silver_balance|floatformat:0 }}</td>
                 <td class="text-end">{{ account.order_count }}</td>
                 <td class="text-end">
                   {% if account.today_count %}
@@ -78,9 +157,6 @@
                   {% else %}
                     <span class="text-muted">0</span>
                   {% endif %}
-                </td>
-                <td style="font-size:12.5px;">
-                  {{ account.last_login_at|date:"d M, H:i"|default:"&mdash;" }}
                 </td>
                 <td style="font-size:12.5px;">
                   {{ account.last_sync_at|date:"d M, H:i"|default:"&mdash;" }}
@@ -91,9 +167,22 @@
                           data-busy="1" class="d-inline">
                       {% csrf_token %}
                       <button type="submit" class="btn btn-sm btn-outline-primary"
-                              data-busy-text="Logging in&hellip;"
+                              data-busy-text="&hellip;"
+                              {% if account.is_logging_in %}disabled{% endif %}
                               title="Log in to Razer and save the session">
                         <i class="bi bi-box-arrow-in-right"></i>
+                      </button>
+                    </form>
+
+                    <form method="post" action="{% url 'accounts:account_refresh_balance' account.pk %}"
+                          data-busy="1" class="d-inline">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-sm btn-outline-dark"
+                              data-busy-text="&hellip;"
+                              {% if not account.is_logged_in %}disabled
+                              title="Log this account in first"{% else %}
+                              title="Refresh wallet balance"{% endif %}>
+                        <i class="bi bi-wallet2"></i>
                       </button>
                     </form>
 
@@ -101,7 +190,7 @@
                           data-busy="1" class="d-inline">
                       {% csrf_token %}
                       <button type="submit" class="btn btn-sm btn-outline-success"
-                              data-busy-text="Syncing&hellip;"
+                              data-busy-text="&hellip;"
                               {% if not account.is_logged_in %}disabled
                               title="Log this account in first"{% else %}
                               title="Pull order history"{% endif %}>
@@ -110,7 +199,7 @@
                     </form>
 
                     <a href="{% url 'accounts:order_list' %}?account={{ account.pk }}"
-                       class="btn btn-sm btn-outline-dark" title="View this account's orders">
+                       class="btn btn-sm btn-outline-secondary" title="View this account's orders">
                       <i class="bi bi-receipt"></i>
                     </a>
 
@@ -139,13 +228,18 @@
         <i class="bi bi-person-plus"></i>
         <h3>No accounts yet</h3>
         <p>
-          Add a Razer Gold account with its email and password. The app signs in
-          with a headless browser, keeps the session, then pulls that account's
-          order history.
+          Add a Razer Gold account with its email and password, or import a whole
+          list at once. The app signs in with a headless browser, keeps the
+          session, then pulls that account's order history.
         </p>
-        <a href="{% url 'accounts:account_create' %}" class="btn btn-razer">
-          <i class="bi bi-plus-lg me-1"></i>Add account
-        </a>
+        <div class="d-flex gap-2 justify-content-center">
+          <a href="{% url 'accounts:account_import' %}" class="btn btn-razer">
+            <i class="bi bi-upload me-1"></i>Import accounts
+          </a>
+          <a href="{% url 'accounts:account_create' %}" class="btn btn-outline-dark">
+            <i class="bi bi-plus-lg me-1"></i>Add one
+          </a>
+        </div>
       </div>
     {% endif %}
   </div>
@@ -153,9 +247,9 @@
 
 <div class="alert alert-light border mt-3 mb-0" style="font-size:13px;">
   <i class="bi bi-info-circle me-1"></i>
-  <strong>Log in</strong> runs a headless browser and can take up to a minute.
-  <strong>Sync</strong> then pulls that account's transaction history into the
-  Orders table, where you can filter it by date.
+  <strong>Log in all</strong> signs accounts in one at a time in the background
+  and reads each wallet. <strong>Balances</strong> re-reads them later, and
+  <strong>Sync</strong> pulls order history into the Orders table.
 </div>
 {% endblock %}
 
@@ -170,6 +264,11 @@ $(function () {
       "This cannot be undone."
     );
   });
+
+  {% if auto_refresh %}
+  // Logins run in a background thread; poll the page until none are left.
+  window.setTimeout(function () { window.location.reload(); }, 5000);
+  {% endif %}
 });
 </script>
 {% endblock %}

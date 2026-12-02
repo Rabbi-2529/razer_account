@@ -21,10 +21,14 @@ urlpatterns = [
     # Razer accounts
     path("accounts/", views.account_list, name="account_list"),
     path("accounts/add/", views.account_create, name="account_create"),
+    path("accounts/import/", views.account_import, name="account_import"),
+    path("accounts/login-all/", views.login_all, name="login_all"),
+    path("accounts/refresh-balances/", views.refresh_all_balances, name="refresh_all_balances"),
     path("accounts/<int:pk>/edit/", views.account_edit, name="account_edit"),
     path("accounts/<int:pk>/delete/", views.account_delete, name="account_delete"),
     path("accounts/<int:pk>/login/", views.account_login, name="account_login"),
     path("accounts/<int:pk>/sync/", views.account_sync, name="account_sync"),
+    path("accounts/<int:pk>/balance/", views.account_refresh_balance, name="account_refresh_balance"),
     path("accounts/sync-all/", views.sync_all, name="sync_all"),
 
     # Audit

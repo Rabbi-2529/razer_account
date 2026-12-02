@@ -1,6 +1,12 @@
 # Secrets and local config
 .env
 
+# Account import lists (contain plaintext credentials) -- never commit
+import_accounts*.txt
+import_accounts*.csv
+*secrets*.txt
+*credentials*.txt
+
 # Saved Razer sessions (cookie jars, login failure screenshots)
 sessions/
 *.png

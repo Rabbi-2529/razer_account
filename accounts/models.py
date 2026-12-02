@@ -37,10 +37,12 @@ class RazerAccount(models.Model):
     STATUS_OFFLINE = 0
     STATUS_ONLINE = 1
     STATUS_ERROR = 2
+    STATUS_LOGGING_IN = 3
     STATUS_CHOICES = [
         (STATUS_OFFLINE, "Offline"),
         (STATUS_ONLINE, "Online"),
         (STATUS_ERROR, "Error"),
+        (STATUS_LOGGING_IN, "Logging in"),
     ]
 
     owner = models.ForeignKey(
@@ -73,6 +75,7 @@ class RazerAccount(models.Model):
     session_path = models.CharField(max_length=500, blank=True, default="")
     last_login_at = models.DateTimeField(null=True, blank=True)
     last_sync_at = models.DateTimeField(null=True, blank=True)
+    last_balance_at = models.DateTimeField(null=True, blank=True)
     last_error = models.TextField(blank=True, default="")
 
     gold_balance = models.DecimalField(
@@ -131,11 +134,21 @@ class RazerAccount(models.Model):
             self.STATUS_ONLINE: "success",
             self.STATUS_OFFLINE: "secondary",
             self.STATUS_ERROR: "danger",
+            self.STATUS_LOGGING_IN: "info",
         }.get(self.status, "secondary")
 
     @property
     def is_logged_in(self) -> bool:
         return self.status == self.STATUS_ONLINE and bool(self.session_path)
+
+    @property
+    def is_logging_in(self) -> bool:
+        return self.status == self.STATUS_LOGGING_IN
+
+    @property
+    def total_balance_display(self) -> str:
+        """Gold is the headline wallet; show silver alongside it."""
+        return f"{self.gold_balance:,.2f}"
 
     def mark_online(self, session_path: str):
         self.status = self.STATUS_ONLINE
@@ -156,6 +169,24 @@ class RazerAccount(models.Model):
         self.status = self.STATUS_ERROR
         self.last_error = (message or "")[:2000]
         self.save(update_fields=["status", "last_error", "updated_at"])
+
+    def mark_logging_in(self):
+        """Transient state so a bulk login shows progress on the account list."""
+        self.status = self.STATUS_LOGGING_IN
+        self.save(update_fields=["status", "updated_at"])
+
+    def set_balances(self, gold, silver):
+        self.gold_balance = gold
+        self.silver_balance = silver
+        self.last_balance_at = timezone.now()
+        self.save(
+            update_fields=[
+                "gold_balance",
+                "silver_balance",
+                "last_balance_at",
+                "updated_at",
+            ]
+        )
 
     def orders_on(self, day):
         """Orders whose Razer timestamp falls on `day` (a date)."""

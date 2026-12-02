@@ -1,5 +1,6 @@
 import logging
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -12,8 +13,10 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .forms import OrderFilterForm, RazerAccountForm
-from .models import Order, RazerAccount, SyncRun
+from .forms import AccountImportForm, OrderFilterForm, RazerAccountForm
+from .importer import parse_accounts, parse_uploaded_file
+from .models import Order, RazerAccount, Region, SyncRun
+from .razer import bulk as bulk_service
 from .razer import orders as order_service
 from .razer.login import LoginError, login as razer_login
 from .razer.orders import SyncError
@@ -50,10 +53,29 @@ def account_list(request):
             ),
         )
     )
+    accounts = list(accounts)
+
+    summary = {
+        "total": len(accounts),
+        "online": sum(1 for a in accounts if a.status == RazerAccount.STATUS_ONLINE),
+        "logging_in": sum(1 for a in accounts if a.is_logging_in),
+        "offline": sum(1 for a in accounts if a.status == RazerAccount.STATUS_OFFLINE),
+        "error": sum(1 for a in accounts if a.status == RazerAccount.STATUS_ERROR),
+        "gold": sum((a.gold_balance for a in accounts), Decimal("0.00")),
+        "silver": sum((a.silver_balance for a in accounts), Decimal("0.00")),
+    }
+
     return render(
         request,
         "accounts/account_list.html",
-        {"accounts": accounts, "active_nav": "accounts"},
+        {
+            "accounts": accounts,
+            "summary": summary,
+            # While any login is in flight, the page auto-refreshes so the
+            # user watches accounts flip from "Logging in" to Online/Error.
+            "auto_refresh": summary["logging_in"] > 0,
+            "active_nav": "accounts",
+        },
     )
 
 
@@ -223,6 +245,220 @@ def sync_all(request):
         messages.info(request, "Already up to date; nothing new found.")
 
     return redirect("accounts:order_list")
+
+
+# ==========================================================================
+# Bulk operations: import, log in all, refresh balances
+# ==========================================================================
+@login_required
+def account_import(request):
+    """Bulk-add accounts from a pasted list or an uploaded file."""
+    region_codes = list(
+        Region.objects.filter(is_active=True).values_list("code", flat=True)
+    )
+
+    if request.method == "POST":
+        form = AccountImportForm(request.POST, request.FILES, owner=request.user)
+        if form.is_valid():
+            if form.cleaned_data.get("upload"):
+                records, errors = parse_uploaded_file(
+                    form.cleaned_data["upload"],
+                    delimiter=form.cleaned_data.get("delimiter") or "auto",
+                    known_region_codes=region_codes,
+                )
+            else:
+                records, errors = parse_accounts(
+                    form.cleaned_data["pasted"],
+                    delimiter=form.cleaned_data.get("delimiter") or "auto",
+                    known_region_codes=region_codes,
+                )
+
+            result = _apply_import(
+                request,
+                records,
+                default_region=form.cleaned_data.get("region"),
+                update_existing=form.cleaned_data.get("update_existing"),
+                login_after=form.cleaned_data.get("login_after"),
+            )
+            result["parse_errors"] = errors
+
+            # Report, but stay on the page so the summary and any line errors
+            # are visible rather than flashing past in a redirect.
+            _flash_import_summary(request, result)
+            if result["created"] or result["updated"]:
+                return redirect("accounts:account_list")
+
+            return render(
+                request,
+                "accounts/account_import.html",
+                {"form": form, "active_nav": "accounts", "result": result},
+            )
+    else:
+        form = AccountImportForm(owner=request.user)
+
+    return render(
+        request,
+        "accounts/account_import.html",
+        {"form": form, "active_nav": "accounts"},
+    )
+
+
+def _apply_import(request, records, default_region, update_existing, login_after):
+    """Create or update accounts from parsed records. Returns a summary dict."""
+    regions_by_code = {
+        r.code.lower(): r for r in Region.objects.filter(is_active=True)
+    }
+
+    created_accounts = []
+    created = updated = skipped = 0
+    skipped_emails = []
+
+    for rec in records:
+        region = default_region
+        if rec.get("region_code"):
+            region = regions_by_code.get(rec["region_code"], default_region)
+
+        existing = RazerAccount.objects.filter(
+            owner=request.user, email=rec["email"]
+        ).first()
+
+        if existing:
+            if not update_existing:
+                skipped += 1
+                if len(skipped_emails) < 10:
+                    skipped_emails.append(rec["email"])
+                continue
+            existing.password = rec["password"]
+            if rec.get("auth_key"):
+                existing.auth_key = rec["auth_key"]
+            if region and not existing.region_id:
+                existing.region = region
+            # Credentials changed -> the saved session is no longer trusted.
+            existing.status = RazerAccount.STATUS_OFFLINE
+            existing.save()
+            updated += 1
+            created_accounts.append(existing)
+        else:
+            account = RazerAccount(owner=request.user, email=rec["email"], region=region)
+            account.password = rec["password"]
+            if rec.get("auth_key"):
+                account.auth_key = rec["auth_key"]
+            account.save()
+            created += 1
+            created_accounts.append(account)
+
+    queued = 0
+    if login_after and created_accounts:
+        queued = bulk_service.start_bulk_login(created_accounts)
+
+    return {
+        "created": created,
+        "updated": updated,
+        "skipped": skipped,
+        "skipped_emails": skipped_emails,
+        "queued_login": queued,
+        "total_rows": len(records),
+    }
+
+
+def _flash_import_summary(request, result):
+    if result["created"] or result["updated"]:
+        messages.success(
+            request,
+            f"Imported {result['created']} new account(s)"
+            + (f", updated {result['updated']}" if result["updated"] else "")
+            + ".",
+        )
+    if result["skipped"]:
+        messages.info(
+            request,
+            f"Skipped {result['skipped']} account(s) already added "
+            "(tick 'update password' to overwrite).",
+        )
+    if result.get("queued_login"):
+        messages.info(
+            request,
+            f"Logging in {result['queued_login']} account(s) in the background. "
+            "This page refreshes as each finishes.",
+        )
+    if result.get("parse_errors"):
+        shown = " | ".join(result["parse_errors"][:8])
+        more = len(result["parse_errors"]) - 8
+        messages.warning(
+            request,
+            f"{len(result['parse_errors'])} line(s) could not be read: {shown}"
+            + (f" (+{more} more)" if more > 0 else ""),
+        )
+    if not result["created"] and not result["updated"] and not result["skipped"]:
+        messages.error(request, "Nothing was imported. Check the format and try again.")
+
+
+@login_required
+@require_POST
+def login_all(request):
+    """Log in every offline / errored account, in the background."""
+    accounts = list(
+        RazerAccount.objects.filter(owner=request.user, is_active=True).exclude(
+            status=RazerAccount.STATUS_ONLINE
+        )
+    )
+    if request.POST.get("scope") == "all":
+        accounts = list(
+            RazerAccount.objects.filter(owner=request.user, is_active=True)
+        )
+
+    if not accounts:
+        messages.info(request, "No accounts need logging in.")
+        return redirect("accounts:account_list")
+
+    queued = bulk_service.start_bulk_login(accounts)
+    if queued:
+        messages.success(
+            request,
+            f"Logging in {queued} account(s) in the background, one at a time. "
+            "This page refreshes as each finishes.",
+        )
+    else:
+        messages.info(request, "Those accounts are already being logged in.")
+    return redirect("accounts:account_list")
+
+
+@login_required
+@require_POST
+def account_refresh_balance(request, pk):
+    """Re-read one account's wallet balances."""
+    account = get_object_or_404(RazerAccount, pk=pk, owner=request.user)
+    if not account.is_logged_in:
+        messages.warning(request, f"{account.email} is not logged in.")
+        return redirect("accounts:account_list")
+    try:
+        balances = order_service.fetch_balances(account)
+        account.set_balances(balances["gold"], balances["silver"])
+        messages.success(
+            request,
+            f"{account.email}: {account.gold_balance} gold, "
+            f"{account.silver_balance} silver.",
+        )
+    except Exception as exc:
+        messages.error(request, f"Could not read balance for {account.email}: {exc}")
+    return redirect("accounts:account_list")
+
+
+@login_required
+@require_POST
+def refresh_all_balances(request):
+    """Background balance refresh for every logged-in account."""
+    accounts = RazerAccount.objects.filter(
+        owner=request.user, status=RazerAccount.STATUS_ONLINE
+    )
+    queued = bulk_service.start_bulk_balance(accounts)
+    if queued:
+        messages.success(
+            request, f"Refreshing balances for {queued} account(s) in the background."
+        )
+    else:
+        messages.info(request, "No logged-in accounts to refresh.")
+    return redirect("accounts:account_list")
 
 
 # ==========================================================================

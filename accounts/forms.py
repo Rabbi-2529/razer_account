@@ -166,3 +166,80 @@ class OrderFilterForm(BootstrapMixin, forms.Form):
         if start and end and start > end:
             raise forms.ValidationError('"From" date is after the "To" date.')
         return cleaned
+
+
+class AccountImportForm(BootstrapMixin, forms.Form):
+    """
+    Bulk-add accounts from a pasted list or an uploaded file.
+
+    Either box may be used; the file wins if both are given. Validation of the
+    individual lines happens in the view via accounts.importer, because the
+    useful feedback there is per-line, not a single form error.
+    """
+
+    DELIMITER_CHOICES = [
+        ("auto", "Auto-detect"),
+        ("colon", "Colon  email:password"),
+        ("comma", "Comma  email,password"),
+        ("pipe", "Pipe  email|password"),
+        ("semicolon", "Semicolon  email;password"),
+        ("tab", "Tab"),
+    ]
+
+    pasted = forms.CharField(
+        label="Paste accounts",
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 8,
+                "placeholder": "one per line, for example:\n"
+                "player1@example.com:Passw0rd!\n"
+                "player2@example.com:Secret123:JBSWY3DPEHPK3PXP:global",
+                "class": "font-monospace",
+                "spellcheck": "false",
+            }
+        ),
+        help_text="email:password per line. Optionally add a 2FA secret and a "
+        "region code as extra fields.",
+    )
+    upload = forms.FileField(
+        label="…or upload a .txt / .csv file",
+        required=False,
+    )
+    delimiter = forms.ChoiceField(
+        choices=DELIMITER_CHOICES, required=False, initial="auto",
+        help_text="Pick a specific one if your passwords contain colons.",
+    )
+    region = forms.ModelChoiceField(
+        queryset=Region.objects.none(),
+        required=False,
+        empty_label="Global (default)",
+        help_text="Applied to every imported account that has no region of its own.",
+    )
+    update_existing = forms.BooleanField(
+        required=False,
+        label="Update the password on accounts I already have",
+        help_text="Off: existing accounts are skipped. On: their password "
+        "(and 2FA, if given) is overwritten.",
+    )
+    login_after = forms.BooleanField(
+        required=False,
+        label="Log in to every imported account afterwards",
+        help_text="Runs in the background, one account at a time.",
+    )
+
+    def __init__(self, *args, owner=None, **kwargs):
+        self.owner = owner
+        super().__init__(*args, **kwargs)
+        self.fields["region"].queryset = Region.objects.filter(is_active=True)
+
+    def clean(self):
+        cleaned = super().clean()
+        if not cleaned.get("pasted") and not cleaned.get("upload"):
+            raise forms.ValidationError(
+                "Paste some accounts or choose a file to import."
+            )
+        upload = cleaned.get("upload")
+        if upload and upload.size > 2 * 1024 * 1024:
+            raise forms.ValidationError("That file is larger than 2 MB.")
+        return cleaned

@@ -1,0 +1,149 @@
+"""
+Bulk login and balance refresh across many accounts.
+
+Each Razer login drives a real headless Chromium and takes tens of seconds,
+so running "log in all accounts" inline in the web request would blow past the
+proxy timeout and, worse, launch a browser per account at once -- enough to
+exhaust memory on a modest server.
+
+So bulk work runs in a single background daemon thread that processes accounts
+**one at a time**. The web request returns immediately; the account list shows
+each account flip from "Logging in" to Online/Error as the thread advances,
+and the page auto-refreshes while any are still in flight.
+
+This is deliberately not Celery. For a hands-on admin tool with a handful of
+accounts, a background thread is the honest amount of machinery. The trade-off:
+if a Gunicorn worker is recycled mid-run the thread dies with it, leaving the
+remaining accounts offline -- clicking the button again simply resumes them.
+"""
+
+import logging
+import threading
+
+from django.db import connection
+
+from ..models import RazerAccount
+from . import orders as order_service
+from .login import LoginError, login as razer_login
+
+logger = logging.getLogger(__name__)
+
+# Guards against two overlapping bulk runs touching the same account.
+_lock = threading.Lock()
+_active = set()
+
+
+def _refresh_balances(account):
+    """Best effort: a balance read must never fail a login that worked."""
+    try:
+        balances = order_service.fetch_balances(account)
+        account.set_balances(balances["gold"], balances["silver"])
+        return True
+    except Exception:
+        logger.debug("Balance refresh failed for %s", account.email, exc_info=True)
+        return False
+
+
+def _login_one(account):
+    try:
+        session_path = razer_login(account)
+    except LoginError as exc:
+        account.mark_error(str(exc))
+        logger.warning("Bulk login failed for %s: %s", account.email, exc)
+        return False
+    except Exception as exc:  # pragma: no cover - unexpected driver failure
+        account.mark_error(f"Unexpected error: {exc}")
+        logger.exception("Bulk login crashed for %s", account.email)
+        return False
+
+    account.mark_online(session_path)
+    _refresh_balances(account)
+    return True
+
+
+def _run(account_ids, do_login, do_balance, label):
+    """Thread body. Owns its own DB connection and releases it at the end."""
+    logged_in = failed = balances = 0
+    try:
+        for account_id in account_ids:
+            try:
+                account = RazerAccount.objects.get(pk=account_id)
+            except RazerAccount.DoesNotExist:
+                continue
+
+            if do_login:
+                account.mark_logging_in()
+                if _login_one(account):
+                    logged_in += 1
+                    balances += 1
+                else:
+                    failed += 1
+            elif do_balance:
+                if not account.is_logged_in:
+                    continue
+                if _refresh_balances(account):
+                    balances += 1
+                else:
+                    failed += 1
+
+        logger.info(
+            "Bulk %s done: %d logged in, %d balances, %d failed",
+            label, logged_in, balances, failed,
+        )
+    finally:
+        with _lock:
+            _active.difference_update(account_ids)
+        # A background thread gets its own connection; close it so it is not
+        # held open for the life of the worker process.
+        connection.close()
+
+
+def start_bulk_login(accounts):
+    """
+    Kick off a background login for `accounts` (a queryset or list).
+
+    Returns the number of accounts actually queued (those not already in a
+    running batch). Marks them "Logging in" up front so the UI reflects it on
+    the very next page load, before the thread has reached them.
+    """
+    ids = [a.pk for a in accounts]
+    with _lock:
+        ids = [i for i in ids if i not in _active]
+        _active.update(ids)
+
+    if not ids:
+        return 0
+
+    # Flip them all to "Logging in" immediately; the thread works through them.
+    RazerAccount.objects.filter(pk__in=ids).update(
+        status=RazerAccount.STATUS_LOGGING_IN
+    )
+
+    thread = threading.Thread(
+        target=_run,
+        args=(ids, True, True, "login"),
+        name="razer-bulk-login",
+        daemon=True,
+    )
+    thread.start()
+    return len(ids)
+
+
+def start_bulk_balance(accounts):
+    """Background balance refresh for already-logged-in accounts."""
+    ids = [a.pk for a in accounts if a.is_logged_in]
+    with _lock:
+        ids = [i for i in ids if i not in _active]
+        _active.update(ids)
+
+    if not ids:
+        return 0
+
+    thread = threading.Thread(
+        target=_run,
+        args=(ids, False, True, "balance"),
+        name="razer-bulk-balance",
+        daemon=True,
+    )
+    thread.start()
+    return len(ids)
