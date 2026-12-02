@@ -21,6 +21,7 @@ import logging
 import threading
 
 from django.db import connection
+from django.utils import timezone
 
 from ..models import RazerAccount
 from . import orders as order_service
@@ -150,13 +151,22 @@ def start_bulk_balance(accounts):
 
 
 # --------------------------------------------------------------------------
-# Bulk sync (today's orders only)
+# Bulk sync (new orders since each account's last sync)
 # --------------------------------------------------------------------------
 def _sync_one(account):
-    """Sync one account's orders for today. Returns (created, updated); never raises."""
+    """
+    Sync one account's new orders. Returns (created, updated); never raises.
+
+    The walk goes back to the *previous* sync's day (not just today), so an
+    order placed on a day the user did not sync is still picked up next time.
+    A never-synced account gets a full walk.
+    """
+    since = None
+    if account.last_sync_at:
+        since = timezone.localtime(account.last_sync_at).date()
     try:
         run = order_service.sync_account_orders(
-            account, stop_when_known=True, today_only=True
+            account, stop_when_known=True, since_date=since
         )
         return run.orders_created, run.orders_updated
     except order_service.SyncError as exc:
@@ -195,12 +205,12 @@ def _run_sync(account_ids):
 
 def start_bulk_sync(accounts):
     """
-    Kick off a background sync of today's orders for every logged-in account.
+    Kick off a background sync of new orders for every logged-in account.
 
     Like "Log in all", the web request returns immediately and the work runs in
     a single daemon thread, one account at a time. Returns the number queued.
-    Only the current day is read -- past days are already saved and cannot
-    change, so they are never re-fetched.
+    Each account is read back only to its previous sync (see `_sync_one`), so
+    skipped days are still caught but older history is never re-fetched.
     """
     ids = [a.pk for a in accounts if a.is_logged_in]
     with _lock:

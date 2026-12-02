@@ -234,12 +234,13 @@ def account_sync(request, pk):
 @require_POST
 def sync_all(request):
     """
-    Sync today's orders for every logged-in account, in the background.
+    Sync new orders for every logged-in account, in the background.
 
     The work runs in a daemon thread (one account at a time) so the request
     returns at once instead of blocking the page for the whole batch; the
-    account list then polls for progress. Only the current day is read -- past
-    days are already saved and cannot change.
+    account list then polls for progress. Each account is read back only to its
+    previous sync, so a day that was skipped is still picked up while older
+    history (which cannot change) is not re-fetched.
     """
     accounts = RazerAccount.objects.filter(
         owner=request.user, is_active=True, status=RazerAccount.STATUS_ONLINE
@@ -254,7 +255,7 @@ def sync_all(request):
     if queued:
         messages.success(
             request,
-            f"Syncing today's orders for {queued} account(s) in the background, "
+            f"Syncing new orders for {queued} account(s) in the background, "
             "one at a time. This page refreshes as each finishes.",
         )
     else:

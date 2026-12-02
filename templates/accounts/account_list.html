@@ -55,7 +55,7 @@
     <div class="alert alert-success d-flex align-items-center gap-2 py-2" id="syncProgress">
       <span class="spinner-border spinner-border-sm"></span>
       <span>
-        Syncing today's orders in the background, one account at a time.
+        Syncing new orders in the background, one account at a time.
         This page refreshes automatically&hellip;
       </span>
     </div>
@@ -259,8 +259,8 @@
   <strong>Log in all</strong> signs accounts in one at a time in the background
   and reads each wallet. <strong>Balances</strong> re-reads them later.
   <strong>Sync all</strong> runs in the background too and pulls
-  <em>today's</em> orders into the Orders table &mdash; past days are already
-  saved and never re-read.
+  <em>new</em> orders into the Orders table, reading back to each account's last
+  sync so a skipped day is still caught &mdash; older history is not re-fetched.
 </div>
 {% endblock %}
 

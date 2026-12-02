@@ -186,7 +186,7 @@ def fetch_balances(account):
 # Sync
 # --------------------------------------------------------------------------
 def sync_account_orders(
-    account, max_pages=None, page_size=None, stop_when_known=False, today_only=False
+    account, max_pages=None, page_size=None, stop_when_known=False, since_date=None
 ):
     """
     Pull transaction history for one account into the Order table.
@@ -195,18 +195,20 @@ def sync_account_orders(
     exists locally -- right for a frequent refresh, wrong for a first import,
     so the default walks the full history.
 
-    `today_only=True` reads just the current local day. History is newest-first
-    and an order cannot be placed on a past day, so once a row older than today
-    is seen there is nothing new below it: the walk stops and the older rows
-    already saved are left exactly as they are. This is the cheap refresh the
-    "Sync all" button uses -- it never re-reads days that can no longer change.
+    `since_date` (a local date) bounds how far back the walk goes: history is
+    newest-first, so once a row older than `since_date` is seen there is nothing
+    new below it and the walk stops, leaving older saved rows untouched. "Sync
+    all" passes the *previous* sync's date, so a refresh re-reads from the last
+    sync forward -- catching any day that was skipped -- without re-fetching
+    older history that can no longer change. With no `since_date` (a first
+    import) the full history is walked, subject to `stop_when_known`.
 
     Returns the SyncRun record. Raises SyncError on failure (after recording
     the failed run, so the dashboard can show why).
     """
     max_pages = max_pages or settings.RAZER_SYNC_MAX_PAGES
     page_size = page_size or settings.RAZER_SYNC_PAGE_SIZE
-    cutoff = timezone.localdate() if today_only else None
+    cutoff = since_date
 
     run = SyncRun.objects.create(account=account)
 
@@ -248,10 +250,10 @@ def sync_account_orders(
             created_total += created
             updated_total += updated
 
-            if today_only and reached_old:
+            if reached_old:
                 logger.info(
-                    "Sync for %s stopped at page %d: reached orders older than today",
-                    account.email, page,
+                    "Sync for %s stopped at page %d: reached orders older than %s",
+                    account.email, page, cutoff,
                 )
                 break
 
