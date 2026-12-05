@@ -13,6 +13,7 @@ urlpatterns = [
     path("", views.order_list, name="order_list"),
     path("orders/data/", views.order_datatable, name="order_datatable"),
     path("orders/codes.csv", views.codes_export, name="codes_export"),
+    path("orders/fetch-codes/", views.fetch_all_codes, name="fetch_all_codes"),
     path("orders/<int:pk>/view/", views.order_detail_page, name="order_detail_page"),
     path("orders/<int:pk>/", views.order_detail, name="order_detail"),
 

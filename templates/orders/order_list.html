@@ -21,10 +21,21 @@
     </button>
   </form>
   {% if accounts_total %}
+    {% if codes_fetchable %}
+      <form method="post" action="{% url 'accounts:fetch_all_codes' %}" class="d-inline">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm btn-outline-primary" id="fetchCodesBtn"
+                title="Pull the voucher / PIN detail for every order that doesn't have it yet (logged-in accounts only), in the background">
+          <i class="bi bi-cloud-download me-1"></i>Fetch all codes
+          <span class="badge bg-primary ms-1">{{ codes_fetchable }}</span>
+        </button>
+      </form>
+    {% endif %}
     <a href="{% url 'accounts:codes_export' %}{% if query_string %}?{{ query_string }}{% endif %}"
        class="btn btn-sm btn-outline-success"
        title="Download all retrieved voucher / PIN codes for this filter as one CSV">
       <i class="bi bi-key me-1"></i>Download codes
+      {% if codes_ready %}<span class="badge bg-success ms-1">{{ codes_ready }}</span>{% endif %}
     </a>
   {% endif %}
   <a href="{% url 'accounts:account_create' %}" class="btn btn-sm btn-outline-dark">

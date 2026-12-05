@@ -557,6 +557,23 @@ def order_list(request):
     today = timezone.localdate()
     accounts = RazerAccount.objects.filter(owner=request.user).select_related("region")
 
+    # Codes live in each order's fetched detail. Count how many orders already
+    # carry detail (ready to export), and how many successful orders still need
+    # their detail pulled -- split into ones we can fetch now (account online)
+    # and ones blocked on a signed-out account.
+    code_base = Order.objects.filter(account__owner=request.user)
+    codes_ready = code_base.filter(detail_raw__isnull=False).count()
+    codes_fetchable = code_base.filter(
+        detail_raw__isnull=True,
+        status=Order.STATUS_SUCCESS,
+        account__status=RazerAccount.STATUS_ONLINE,
+    ).count()
+    codes_locked = (
+        code_base.filter(detail_raw__isnull=True, status=Order.STATUS_SUCCESS)
+        .exclude(account__status=RazerAccount.STATUS_ONLINE)
+        .count()
+    )
+
     # The headline answer: did anything get ordered today, and by whom?
     today_by_account = (
         accounts.annotate(
@@ -579,6 +596,9 @@ def order_list(request):
         "today_by_account": today_by_account,
         "accounts_with_orders_today": today_by_account.count(),
         "accounts_total": accounts.count(),
+        "codes_ready": codes_ready,
+        "codes_fetchable": codes_fetchable,
+        "codes_locked": codes_locked,
         "query_string": params.urlencode(),
         "preset": preset,
         "active_nav": "orders",
@@ -863,6 +883,58 @@ def _extract_line_items(detail_raw):
                 )
             return items
     return []
+
+
+@login_required
+@require_POST
+def fetch_all_codes(request):
+    """
+    Pull per-order detail (which carries the codes) for every not-yet-fetched
+    *successful* order of a logged-in account, in the background, so "Download
+    codes" can include them all.
+
+    Signed-out accounts are skipped: their detail cannot be read until the
+    account is logged in again. The work runs one order at a time in a daemon
+    thread and is resumable -- clicking again continues where it stopped.
+    """
+    ids = list(
+        Order.objects.filter(
+            account__owner=request.user,
+            detail_raw__isnull=True,
+            status=Order.STATUS_SUCCESS,
+            account__status=RazerAccount.STATUS_ONLINE,
+        ).values_list("id", flat=True)
+    )
+    queued = bulk_service.start_bulk_detail(request.user, ids)
+    if queued:
+        messages.success(
+            request,
+            f"Fetching codes for {queued} order(s) in the background from "
+            "logged-in accounts. Reload this page to watch the count rise, then "
+            "click Download codes once it settles.",
+        )
+    else:
+        pending_signed_out = (
+            Order.objects.filter(
+                account__owner=request.user,
+                detail_raw__isnull=True,
+                status=Order.STATUS_SUCCESS,
+            )
+            .exclude(account__status=RazerAccount.STATUS_ONLINE)
+            .exists()
+        )
+        if pending_signed_out:
+            messages.info(
+                request,
+                "Nothing to fetch right now -- the orders still missing codes "
+                "belong to signed-out accounts. Log those accounts in, then "
+                "click Fetch all codes again.",
+            )
+        else:
+            messages.info(
+                request, "All available order details are already fetched."
+            )
+    return redirect("accounts:order_list")
 
 
 @login_required

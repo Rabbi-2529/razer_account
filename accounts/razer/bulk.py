@@ -23,7 +23,7 @@ import threading
 from django.db import connection
 from django.utils import timezone
 
-from ..models import RazerAccount
+from ..models import Order, RazerAccount
 from . import orders as order_service
 from .login import LoginError, login as razer_login
 
@@ -224,6 +224,74 @@ def start_bulk_sync(accounts):
         target=_run_sync,
         args=(ids,),
         name="razer-bulk-sync",
+        daemon=True,
+    )
+    thread.start()
+    return len(ids)
+
+
+# --------------------------------------------------------------------------
+# Bulk detail fetch (pull per-order detail so codes can be exported in bulk)
+# --------------------------------------------------------------------------
+_detail_lock = threading.Lock()
+_detail_owners = set()
+
+
+def _run_detail(owner_id, order_ids):
+    """Fetch and store per-order detail for many orders, one at a time.
+
+    Each stored detail carries that order's voucher / PIN codes, so afterwards
+    the codes export covers them. Resumable: detail is saved per order, so a
+    worker restart just means clicking the button again picks up where it left
+    off (orders that already have detail are skipped).
+    """
+    fetched = failed = 0
+    try:
+        for oid in order_ids:
+            try:
+                order = Order.objects.select_related("account").get(pk=oid)
+            except Order.DoesNotExist:
+                continue
+            if order.detail_raw is not None or not order.account.is_logged_in:
+                continue
+            try:
+                order.detail_raw = order_service.fetch_order_detail(
+                    order.account, order.txn_num
+                )
+                order.save(update_fields=["detail_raw"])
+                fetched += 1
+            except order_service.SyncError as exc:
+                failed += 1
+                logger.debug("Detail fetch failed for %s: %s", order.txn_num, exc)
+            except Exception:  # pragma: no cover - unexpected failure
+                failed += 1
+                logger.exception("Detail fetch crashed for %s", order.txn_num)
+        logger.info(
+            "Bulk detail done for owner %s: %d fetched, %d failed",
+            owner_id, fetched, failed,
+        )
+    finally:
+        with _detail_lock:
+            _detail_owners.discard(owner_id)
+        connection.close()
+
+
+def start_bulk_detail(owner, order_ids):
+    """
+    Background fetch of per-order detail for `order_ids`, so the codes export
+    can include them. Returns the number queued, or 0 when a run is already in
+    flight for this owner or there is nothing to do.
+    """
+    ids = list(order_ids)
+    with _detail_lock:
+        if owner.id in _detail_owners or not ids:
+            return 0
+        _detail_owners.add(owner.id)
+
+    thread = threading.Thread(
+        target=_run_detail,
+        args=(owner.id, ids),
+        name="razer-bulk-detail",
         daemon=True,
     )
     thread.start()
