@@ -89,14 +89,15 @@
       <div class="table-responsive">
         <table class="table table-sm align-middle mb-0" id="itemsTable">
           <thead>
-            <tr><th>Product</th><th>Qty</th><th class="text-end">Amount</th><th>Code / PIN</th></tr>
+            <tr><th>Product</th><th>Serial no.</th><th>Code / PIN</th><th>Expiry</th></tr>
           </thead>
           <tbody>
             {% for item in line_items %}
               <tr>
                 <td>{{ item.name }}</td>
-                <td>{{ item.quantity }}</td>
-                <td class="text-end amount-cell">{{ item.amount }}</td>
+                <td class="txn-num">
+                  {% if item.serial %}{{ item.serial }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}
+                </td>
                 <td>
                   {% if item.code %}
                     <span class="d-inline-flex align-items-center gap-2">
@@ -109,6 +110,9 @@
                   {% else %}
                     <span class="text-muted">&mdash;</span>
                   {% endif %}
+                </td>
+                <td>
+                  {% if item.expiry %}{{ item.expiry }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}
                 </td>
               </tr>
             {% endfor %}

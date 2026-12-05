@@ -1,3 +1,4 @@
+import csv
 import json
 import logging
 from datetime import timedelta
@@ -8,7 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView, LogoutView
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
@@ -798,13 +799,44 @@ def order_detail_page(request, pk):
 
 def _extract_line_items(detail_raw):
     """
-    Pull a readable product list out of Razer's detail payload.
+    Pull a readable product + code list out of Razer's detail payload.
 
-    The shape varies between product types, so this tries the keys we have
-    seen and returns an empty list rather than guessing wrong.
+    Razer's voucher / gift-card shape puts the product at the top level and the
+    codes under `fullfillment.pins` (that is Razer's own misspelling), where
+    each pin entry can carry up to three serial / PIN pairs. Older or other
+    shapes use an `items`-style list. Returns dicts with name, quantity, amount,
+    serial, code and expiry; an empty list when there is nothing readable.
     """
     if not isinstance(detail_raw, dict):
         return []
+
+    fulfil = detail_raw.get("fullfillment") or detail_raw.get("fulfillment")
+    if isinstance(fulfil, dict) and isinstance(fulfil.get("pins"), list) and fulfil["pins"]:
+        name = detail_raw.get("productName") or detail_raw.get("description") or "-"
+        amount = detail_raw.get("amount") or ""
+        items = []
+        for pin in fulfil["pins"]:
+            if not isinstance(pin, dict):
+                continue
+            expiry = pin.get("expiryDate") or ""
+            # A pin entry can hold up to three serial/code pairs.
+            for i in ("1", "2", "3"):
+                serial = pin.get("serialNumber" + i)
+                code = pin.get("pinCode" + i)
+                if not serial and not code:
+                    continue
+                items.append(
+                    {
+                        "name": name,
+                        "quantity": 1,
+                        "amount": amount,
+                        "serial": serial or "",
+                        "code": code or "",
+                        "expiry": expiry,
+                    }
+                )
+        if items:
+            return items
 
     for key in ("items", "Items", "orderItems", "OrderItems", "products"):
         candidate = detail_raw.get(key)
@@ -824,14 +856,67 @@ def _extract_line_items(detail_raw):
                         or entry.get("price")
                         or entry.get("unitPrice")
                         or "",
-                        "code": entry.get("pinCode")
-                        or entry.get("serialNumber")
-                        or entry.get("code")
-                        or "",
+                        "serial": entry.get("serialNumber") or "",
+                        "code": entry.get("pinCode") or entry.get("code") or "",
+                        "expiry": entry.get("expiryDate") or "",
                     }
                 )
             return items
     return []
+
+
+@login_required
+def codes_export(request):
+    """
+    Download every stored voucher / PIN code for the current filter, in one CSV.
+
+    Only orders whose detail has already been fetched carry codes (the detail is
+    pulled lazily when an order is opened), so this exports what is stored rather
+    than hitting Razer for 700+ orders. One row per code; the same account /
+    status / type / date filters as the orders page apply.
+    """
+    base = (
+        Order.objects.filter(account__owner=request.user, detail_raw__isnull=False)
+        .select_related("account")
+    )
+    queryset = _apply_filters(base, request.GET, request.user).order_by("-txn_date")
+
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = (
+        'attachment; filename="razer-codes-%s.csv"'
+        % timezone.localdate().isoformat()
+    )
+    writer = csv.writer(response)
+    writer.writerow(
+        ["Date", "Account", "Transaction", "Product", "Serial", "Code / PIN",
+         "Expiry", "Status", "Amount", "Currency"]
+    )
+
+    for order in queryset.iterator():
+        coded = [
+            it for it in _extract_line_items(order.detail_raw)
+            if it.get("code") or it.get("serial")
+        ]
+        if not coded:
+            continue
+        local_dt = timezone.localtime(order.txn_date).strftime("%Y-%m-%d %H:%M")
+        for it in coded:
+            writer.writerow(
+                [
+                    local_dt,
+                    order.account.label or order.account.email,
+                    order.txn_num,
+                    it.get("name") or order.description,
+                    it.get("serial") or "",
+                    it.get("code") or "",
+                    it.get("expiry") or "",
+                    order.status_text,
+                    f"{order.amount}",
+                    order.currency_code or "",
+                ]
+            )
+
+    return response
 
 
 # ==========================================================================
