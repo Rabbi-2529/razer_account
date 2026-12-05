@@ -872,8 +872,10 @@ def codes_export(request):
 
     Only orders whose detail has already been fetched carry codes (the detail is
     pulled lazily when an order is opened), so this exports what is stored rather
-    than hitting Razer for 700+ orders. One row per code; the same account /
-    status / type / date filters as the orders page apply.
+    than hitting Razer for 700+ orders. Two columns -- product name and the PIN
+    code -- with one row per code, so an order that delivered several products
+    exports each on its own line. The same account / status / type / date
+    filters as the orders page apply.
     """
     base = (
         Order.objects.filter(account__owner=request.user, detail_raw__isnull=False)
@@ -887,34 +889,16 @@ def codes_export(request):
         % timezone.localdate().isoformat()
     )
     writer = csv.writer(response)
-    writer.writerow(
-        ["Date", "Account", "Transaction", "Product", "Serial", "Code / PIN",
-         "Expiry", "Status", "Amount", "Currency"]
-    )
+    writer.writerow(["Product", "Code / PIN"])
 
     for order in queryset.iterator():
-        coded = [
-            it for it in _extract_line_items(order.detail_raw)
-            if it.get("code") or it.get("serial")
-        ]
-        if not coded:
-            continue
-        local_dt = timezone.localtime(order.txn_date).strftime("%Y-%m-%d %H:%M")
-        for it in coded:
-            writer.writerow(
-                [
-                    local_dt,
-                    order.account.label or order.account.email,
-                    order.txn_num,
-                    it.get("name") or order.description,
-                    it.get("serial") or "",
-                    it.get("code") or "",
-                    it.get("expiry") or "",
-                    order.status_text,
-                    f"{order.amount}",
-                    order.currency_code or "",
-                ]
-            )
+        for it in _extract_line_items(order.detail_raw):
+            # Prefer the redeemable PIN; fall back to a serial-only voucher so a
+            # code is never dropped.
+            code = it.get("code") or it.get("serial")
+            if not code:
+                continue
+            writer.writerow([it.get("name") or order.description, code])
 
     return response
 
