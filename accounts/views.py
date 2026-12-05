@@ -774,6 +774,8 @@ def order_detail_page(request, pk):
     if order.detail_raw:
         detail_json = json.dumps(order.detail_raw, indent=2, ensure_ascii=False)
 
+    line_items = _extract_line_items(order.detail_raw)
+
     return render(
         request,
         "orders/order_detail.html",
@@ -781,7 +783,9 @@ def order_detail_page(request, pk):
             "order": order,
             "txn_type": (order.txn_tab_type or "-").replace("_", " ").title(),
             "account_online": order.account.is_logged_in,
-            "line_items": _extract_line_items(order.detail_raw),
+            "line_items": line_items,
+            # How many items carry a code -- drives the single-vs-multiple UI.
+            "code_count": sum(1 for it in line_items if it.get("code")),
             "detail_error": detail_error,
             "raw_json": json.dumps(order.raw or {}, indent=2, ensure_ascii=False),
             "detail_json": detail_json,

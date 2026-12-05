@@ -71,10 +71,23 @@
 {# ---- Line items ---- #}
 {% if line_items %}
   <div class="card">
-    <div class="card-header"><span><i class="bi bi-box-seam me-1"></i>Items</span></div>
+    <div class="card-header">
+      <span><i class="bi bi-box-seam me-1"></i>Items</span>
+      {% if code_count > 1 %}
+        {# 2+ codes: Copy all / Download here; per-row buttons pick a single one. #}
+        <span class="d-inline-flex gap-1">
+          <button type="button" class="btn btn-sm btn-outline-dark" id="copyAllCodes">
+            <i class="bi bi-clipboard-check me-1"></i>Copy all codes
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="downloadCodes">
+            <i class="bi bi-download me-1"></i>Download
+          </button>
+        </span>
+      {% endif %}
+    </div>
     <div class="card-body">
       <div class="table-responsive">
-        <table class="table table-sm align-middle mb-0">
+        <table class="table table-sm align-middle mb-0" id="itemsTable">
           <thead>
             <tr><th>Product</th><th>Qty</th><th class="text-end">Amount</th><th>Code / PIN</th></tr>
           </thead>
@@ -84,7 +97,19 @@
                 <td>{{ item.name }}</td>
                 <td>{{ item.quantity }}</td>
                 <td class="text-end amount-cell">{{ item.amount }}</td>
-                <td class="txn-num">{{ item.code }}</td>
+                <td>
+                  {% if item.code %}
+                    <span class="d-inline-flex align-items-center gap-2">
+                      <span class="txn-num js-code" data-code="{{ item.code }}">{{ item.code }}</span>
+                      <button type="button" class="btn btn-sm btn-outline-dark js-copy-code"
+                              data-code="{{ item.code }}" title="Copy this code">
+                        <i class="bi bi-clipboard"></i>
+                      </button>
+                    </span>
+                  {% else %}
+                    <span class="text-muted">&mdash;</span>
+                  {% endif %}
+                </td>
               </tr>
             {% endfor %}
           </tbody>
@@ -138,4 +163,95 @@
   </div>
 {% endif %}
 
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(function () {
+  // Copy voucher / PIN codes. navigator.clipboard only exists on HTTPS (or
+  // localhost); this site is served over HTTP too, so fall back to execCommand.
+  function copyText(text) {
+    return new Promise(function (resolve, reject) {
+      function fallback() {
+        try {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.top = "-1000px";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          var ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+          ok ? resolve() : reject(new Error("copy failed"));
+        } catch (e) {
+          reject(e);
+        }
+      }
+      // navigator.clipboard needs HTTPS or localhost AND can still reject
+      // (document not focused, permission denied). Fall back to execCommand on
+      // rejection rather than reporting failure; on plain HTTP it is absent, so
+      // go straight to the fallback.
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(resolve, fallback);
+      } else {
+        fallback();
+      }
+    });
+  }
+
+  function flash($btn, iconOk, iconFail, ok) {
+    var orig = $btn.data("orig") || $btn.html();
+    $btn.data("orig", orig);
+    $btn.html('<i class="bi bi-' + (ok ? iconOk : iconFail) + '"></i>'
+      + (/me-1/.test(orig) ? " " + (ok ? "Copied" : "Failed") : ""));
+    window.setTimeout(function () { $btn.html(orig); }, 1300);
+  }
+
+  // One code (per row) -- this is how you choose which product's code to copy.
+  $(document).on("click", ".js-copy-code", function () {
+    var $b = $(this);
+    copyText(String($b.data("code"))).then(
+      function () { flash($b, "check2", "x-lg", true); },
+      function () { flash($b, "check2", "x-lg", false); }
+    );
+  });
+
+  function allCodeLines() {
+    var lines = [];
+    $("#itemsTable tbody tr").each(function () {
+      var $code = $(this).find(".js-code");
+      if (!$code.length) { return; }
+      var code = String($code.data("code") || "");
+      if (!code) { return; }
+      var product = $.trim($(this).find("td:first").text());
+      lines.push(product ? (product + "\t" + code) : code);
+    });
+    return lines;
+  }
+
+  $("#copyAllCodes").on("click", function () {
+    var $b = $(this);
+    copyText(allCodeLines().join("\n")).then(
+      function () { flash($b, "check2", "x-lg", true); },
+      function () { flash($b, "check2", "x-lg", false); }
+    );
+  });
+
+  $("#downloadCodes").on("click", function () {
+    var blob = new Blob([allCodeLines().join("\r\n")], {
+      type: "text/plain;charset=utf-8"
+    });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "{{ order.txn_num }}-codes.txt";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  });
+});
+</script>
 {% endblock %}
