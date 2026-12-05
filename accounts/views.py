@@ -738,6 +738,7 @@ def order_detail(request, pk):
         "raw": order.raw,
         "detail_raw": order.detail_raw,
         "detail_error": detail_error,
+        "account_online": order.account.is_logged_in,
     }
     return JsonResponse(payload)
 
@@ -779,6 +780,7 @@ def order_detail_page(request, pk):
         {
             "order": order,
             "txn_type": (order.txn_tab_type or "-").replace("_", " ").title(),
+            "account_online": order.account.is_logged_in,
             "line_items": _extract_line_items(order.detail_raw),
             "detail_error": detail_error,
             "raw_json": json.dumps(order.raw or {}, indent=2, ensure_ascii=False),

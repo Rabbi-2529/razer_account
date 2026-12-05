@@ -95,11 +95,30 @@
 {% endif %}
 
 {% if detail_error %}
-  <div class="alert alert-warning py-2" style="font-size:13px;">
-    <strong>Live detail unavailable:</strong> {{ detail_error }}<br>
-    The synced summary above is still accurate.
-    <a href="{% url 'accounts:order_detail_page' order.pk %}?refresh=1">Try again</a>.
-  </div>
+  {% if not account_online %}
+    <div class="alert alert-warning py-2" style="font-size:13px;">
+      <i class="bi bi-exclamation-triangle me-1"></i>
+      <strong>Can't fetch live details &mdash; this account is signed out.</strong>
+      Its saved Razer session has expired, often because the password was changed
+      on Razer's side. The synced summary above is still accurate; any voucher /
+      PIN code can only be read while the account is logged in.
+      <div class="mt-2">
+        <a href="{% url 'accounts:account_edit' order.account.pk %}"
+           class="btn btn-sm btn-outline-dark">
+          <i class="bi bi-pencil me-1"></i>Update password
+        </a>
+        <span class="text-muted ms-1">
+          then <strong>Log in</strong> on the Accounts page and re-open this order.
+        </span>
+      </div>
+    </div>
+  {% else %}
+    <div class="alert alert-warning py-2" style="font-size:13px;">
+      <strong>Live detail unavailable:</strong> {{ detail_error }}<br>
+      The synced summary above is still accurate.
+      <a href="{% url 'accounts:order_detail_page' order.pk %}?refresh=1">Try again</a>.
+    </div>
+  {% endif %}
 {% endif %}
 
 {# ---- Raw payloads ---- #}

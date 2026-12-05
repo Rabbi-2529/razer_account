@@ -231,12 +231,22 @@
       }
 
       if (payload.detail_error) {
-        html +=
-          '<div class="alert alert-warning mt-3 py-2 mb-0" style="font-size:13px;">' +
-          "<strong>Live detail unavailable:</strong> " +
-          escapeHtml(payload.detail_error) +
-          "<br>The synced summary above is still accurate." +
-          "</div>";
+        if (payload.account_online === false) {
+          html +=
+            '<div class="alert alert-warning mt-3 py-2 mb-0" style="font-size:13px;">' +
+            "<strong>Account signed out.</strong> Its Razer session has expired " +
+            "(often because the password was changed). Update the password and log " +
+            "the account in to read live details, including any voucher / PIN code. " +
+            "The synced summary above is still accurate." +
+            "</div>";
+        } else {
+          html +=
+            '<div class="alert alert-warning mt-3 py-2 mb-0" style="font-size:13px;">' +
+            "<strong>Live detail unavailable:</strong> " +
+            escapeHtml(payload.detail_error) +
+            "<br>The synced summary above is still accurate." +
+            "</div>";
+        }
       }
 
       html +=
